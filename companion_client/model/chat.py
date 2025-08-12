@@ -2,9 +2,11 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import timedelta
 from enum import StrEnum
+from typing import Annotated, Any, Literal
 from pydantic import BaseModel
-from companion_client.model.chat_messages import GPTBaseMessage
-from companion_client.model.course_structure import CourseDescription, CourseTopic
+from pydantic_core import ErrorDetails
+from companion_client.model.base import CourseType
+from companion_client.model.course_structure import CourseDescription, CourseTopic, GPTFunction
 from companion_client.model.group import MaterialGroup
 from companion_client.model.material import Material
 from companion_client.model.similarity_search import DocumentChunk
@@ -28,6 +30,12 @@ class SessionAware(ThreadAware, frozen=True):
     req_id_generated: bool = False
 
 
+class ImageOrDocumentUpload(BaseModel, frozen=True):
+    filename: str
+    url: str
+    preview_url: str | None = None
+
+
 class ChatStreamingRequest(CourseAware, SessionAware, frozen=True):
     course_desc: CourseDescription
     message: str
@@ -47,11 +55,16 @@ class StreamingResponseType(StrEnum):
     MATERIALS = "materials"
     START = "start"
     STREAMING = "streaming"
+    START_STREAMING = "start_streaming"
     RESPONSE = "response"
     QUERY_SUGGESTIONS = "query_suggestions"
     TOPIC_SUGGESTIONS = "topic_suggestions"
     END = "end"
     ERROR = "error"
+    TOOL_CALL_STARTED = "tool_call_started"
+    TOOL_CALL_COMPLETED = "tool_call_completed"
+    TOOL_CALL_RETRY = "tool_call_retry"
+    THINKING = "thinking"
 
     def response_class(self) -> type[ChatStreamingResponse]:
         match self:
@@ -72,12 +85,23 @@ class ChatStreamingResponse(BaseModel, frozen=True):
 
     type: StreamingResponseType
 
+class ChatStreamingResponseStart(ChatStreamingResponse, frozen=True):
+    type: StreamingResponseType = StreamingResponseType.START
+    query: str
+    images: Sequence[ImageOrDocumentUpload] = []
+    document_files: Sequence[ImageOrDocumentUpload] = []
+
+
 class ChatStreamingResponseEnd(ChatStreamingResponse, frozen=True):
     type: StreamingResponseType = StreamingResponseType.END
     full_answer: bool = True
+
 class ChatStreamingMaterialResponse(ChatStreamingResponse, frozen=True):
     value: Sequence[Material | MaterialGroup]
     type: StreamingResponseType = StreamingResponseType.MATERIALS
+
+class ChatStreamingStartChunkResponse(ChatStreamingResponse, frozen=True):
+    type: StreamingResponseType = StreamingResponseType.START_STREAMING
 
 class ChatStreamingChunkResponse(ChatStreamingResponse, frozen=True):
     value: str
@@ -85,8 +109,6 @@ class ChatStreamingChunkResponse(ChatStreamingResponse, frozen=True):
 
 class ChatStreamingFullResponse(ChatStreamingResponse, frozen=True):
     value: str
-    prompt: str
-    prompt_messages: Sequence[GPTBaseMessage] = []
     type: StreamingResponseType = StreamingResponseType.RESPONSE
 
 class ChatStreamingSourcesResponse(ChatStreamingResponse, frozen=True):
@@ -100,3 +122,44 @@ class ChatStreamingTopicSuggestionResponse(ChatStreamingResponse, frozen=True):
 class ChatStreamingQuerySuggestionResponse(ChatStreamingResponse, frozen=True):
     value: Sequence[str]
     type: StreamingResponseType = StreamingResponseType.QUERY_SUGGESTIONS
+
+class ChatStreamingToolResponse(ChatStreamingResponse, frozen=True):
+    tool_name: str
+
+class ChatStreamingToolCallCompleted(ChatStreamingToolResponse, frozen=True):
+    tool_result: Any
+    type: StreamingResponseType = StreamingResponseType.TOOL_CALL_COMPLETED
+
+class ChatStreamingToolCallStarted(ChatStreamingToolResponse, frozen=True):
+    tool_args: str | dict[str, Any] | None = None
+    type: StreamingResponseType = StreamingResponseType.TOOL_CALL_STARTED
+
+class ChatStreamingToolCallRetrying(ChatStreamingToolResponse, frozen=True):
+    tool_name: str | None
+    response: str | list[ErrorDetails] | None
+    type: StreamingResponseType = StreamingResponseType.TOOL_CALL_RETRY
+
+class ChatStreamingThinkingResponse(ChatStreamingResponse, frozen=True):
+    value: str
+    type: StreamingResponseType = StreamingResponseType.THINKING
+
+class PromptTemplateDesc(BaseModel):
+    id: int
+    prompt: str
+    description: str
+    intent_description: str | None = None
+    model: str | None = None
+    temperature: float | None = None
+    reasoning_effort: Literal["minimal", "low", "medium", "high"] | None = None
+    reasoning_summary: Literal["concise", "detailed"] | None = None
+    verbosity: Literal["low", "medium", "high"] | None = None
+
+    course: CourseType
+    active: bool
+
+    show_documents: bool
+    show_topics: bool
+    show_questions: bool
+
+    functions: Sequence[GPTFunction] = []
+    include_course_functions: bool = True

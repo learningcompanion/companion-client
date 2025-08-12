@@ -1,4 +1,4 @@
-from typing import Sequence
+from typing import Literal, Sequence
 from pydantic import BaseModel
 
 from companion_client.model.schema import SlotTypeDescription
@@ -10,6 +10,7 @@ class CourseTopic(BaseModel):
     title_en: str
     sort_order: int = 999
     description: str | None = None
+    summary: str | None = None
 
     def title_long(self, lang: str) -> str:
         return self.title(lang)
@@ -52,11 +53,15 @@ class CourseInstanceSlot(BaseModel, arbitrary_types_allowed=True):
     start: str | None = None
     title: str | None = None
     description: str | None = None
+    summary: str | None = None
     groups: Sequence[str] | None = None
     seqno: int | None = None
     topics: Sequence[CourseTopic] | None = None
-    summary: str | None = None
 
+class GPTFunction(BaseModel, frozen=True):
+    function_id: str
+    description: str | None = None
+    background_knowledge: str | None = None
 
 class CourseDescription(BaseModel):
     course_short: str
@@ -96,7 +101,7 @@ class CourseDescription(BaseModel):
     survey_link: str | None = None
 
     # Agent
-    functions: list = []
+    functions: list[GPTFunction] = []
     use_agent: bool = True
 
     # Bot backend configuraion
@@ -109,6 +114,10 @@ class CourseDescription(BaseModel):
     history_ttl_minutes: int
     max_history: int
     bot_temperature: float | None = None
+    bot_reasoning_effort: Literal["minimal", "low", "medium", "high"] | None = None
+    bot_reasoning_summary: Literal["concise", "detailed"] | None = None
+    bot_verbosity: Literal["low", "medium", "high"] | None = None
+
     reranking_strategy: str | None = None
     vectordb: str | None = None
     model_question: str | None = None

@@ -11,12 +11,14 @@ LANG_UNDEF = "__"
 
 T = TypeVar("T")
 
+
 def empty_to_false(v: T | None) -> T | None | bool:
     if v is None:
         return False
     if v == "":
         return False
     return v
+
 
 def empty_to_undef(v: str) -> str:
     if v is None:
@@ -26,6 +28,7 @@ def empty_to_undef(v: str) -> str:
     if v.lower() == "none":
         return LANG_UNDEF
     return v
+
 
 def empty_to_none(v: str) -> str | None:
     if v is None:
@@ -37,6 +40,7 @@ def empty_to_none(v: str) -> str | None:
     if v.lower() == "undefined":
         return None
     return v
+
 
 def empty_or_boolean_to_none(v: str) -> str | None:
     r = empty_to_none(v)
@@ -72,60 +76,85 @@ def canonicalize_semester(semester: str | None) -> str | None:
 
     return semester
 
+def none_to_false(value: bool | None) -> bool:
+    return value if value is not None else False
+
 MarkdownStr = str
 
-SafeStr = Annotated[str,
-                    StringConstraints(pattern=SAFE_CHARACTERS)]
-CourseType = Annotated[str,
-                       StringConstraints(pattern=r"[A-Za-z]", to_upper=True),
-                       Field(title="Course in its short form", examples=["MOD", "UCD", "ESM", "SCKM"])]
-OptionalCourseType = Annotated[CourseType | None,
-                       BeforeValidator(empty_to_none),
-                       Field(title="Course in its short form", examples=["MOD", "UCD", "ESM", "SCKM"])]
+SafeStr = Annotated[str, StringConstraints(pattern=SAFE_CHARACTERS)]
+CourseType = Annotated[
+    str,
+    StringConstraints(pattern=r"[A-Za-z]", to_upper=True),
+    Field(title="Course in its short form", examples=["MOD", "UCD", "ESM", "SCKM"]),
+]
+OptionalCourseType = Annotated[
+    CourseType | None,
+    BeforeValidator(empty_to_none),
+    Field(title="Course in its short form", examples=["MOD", "UCD", "ESM", "SCKM"]),
+]
 
-SemesterType = Annotated[str,
-                         StringConstraints(pattern=r"20[0-9][0-9]-[s,w,S,W][s,S]"),
-                         Field(title="Semester",
-                         description="Semester in the format of 'YYYY-SS' or 'YYYY-WS', where 'SS' stands for summer semester and 'WS' for winter semester.",
-                         examples=["2023-WS", "2024-WS", "2024-SS"])]
-OptionalSemesterType = Annotated[SemesterType | None,
-                         BeforeValidator(empty_to_none),
-                         Field(title="Semester", examples=["2023-WS", "2023-SS"])]
+SemesterType = Annotated[
+    str,
+    StringConstraints(pattern=r"20[0-9][0-9]-[s,w,S,W][s,S]"),
+    Field(
+        title="Semester",
+        description="Semester in the format of 'YYYY-SS' or 'YYYY-WS', where 'SS' stands for summer semester and 'WS' for winter semester.",
+        examples=["2023-WS", "2024-WS", "2024-SS"],
+    ),
+]
+OptionalSemesterType = Annotated[
+    SemesterType | None,
+    BeforeValidator(empty_to_none),
+    Field(title="Semester", examples=["2023-WS", "2023-SS"]),
+]
 
 
-LangType = Annotated[str,
-                     BeforeValidator(empty_to_undef),
-                     StringConstraints(pattern=r"^[a-z_][a-z_]$"),
-                     Field(title="Language (two-letter code)", examples=["de", "en"])]
+LangType = Annotated[
+    str,
+    BeforeValidator(empty_to_undef),
+    StringConstraints(pattern=r"^[a-z_][a-z_]$"),
+    Field(title="Language (two-letter code)", examples=["de", "en"]),
+]
 
-OptionalLangType = Annotated[LangType | None, BeforeValidator(empty_to_none),
-                             Field(title="Language (two-letter code)", examples=["de", "en"])]
+OptionalLangType = Annotated[
+    LangType | None,
+    BeforeValidator(empty_to_none),
+    Field(title="Language (two-letter code)", examples=["de", "en"]),
+]
 
-GroupType = Annotated[str,
-                      StringConstraints(pattern=r"[a-z,0-9]"),
-                      Field(title="Group name", examples=["a", "b"])]
+GroupType = Annotated[
+    str,
+    StringConstraints(pattern=r"[a-z,0-9]"),
+    Field(title="Group name", examples=["a", "b"]),
+]
 
-OptionalGroupType = Annotated[GroupType | None,
-                              BeforeValidator(empty_to_none),
-                              Field(title="Formal course group", examples=["a", "b", "c", "d"])]
+OptionalGroupType = Annotated[
+    GroupType | None,
+    BeforeValidator(empty_to_none),
+    Field(title="Formal course group", examples=["a", "b", "c", "d"]),
+]
 
-URLStr = Annotated[str,
-                   AfterValidator(lambda s: str(Url(s)).rstrip("/"))
-                   ]
+URLStr = Annotated[str, AfterValidator(lambda s: str(Url(s)).rstrip("/"))]
 
 type SingleOrSequence[T] = T | Sequence[T]
 type OptionalSingleOrSequence[T] = T | Sequence[T] | None
 
 
-MultiGroupType = Annotated[SingleOrSequence[GroupType],
-                           Field(title="Group name or list of formal group names", examples=["a", ["b", "c"]])]
+MultiGroupType = Annotated[
+    SingleOrSequence[GroupType],
+    Field(title="Group name or list of formal group names", examples=["a", ["b", "c"]]),
+]
 
-OptionalMultiGroupType = Annotated[OptionalSingleOrSequence[GroupType],
-                           Field(title="Group name or list of formal group names", examples=["a", ["b", "c"]])]
+OptionalMultiGroupType = Annotated[
+    OptionalSingleOrSequence[GroupType],
+    Field(title="Group name or list of formal group names", examples=["a", ["b", "c"]]),
+]
 
-OptionalSlotType = Annotated[SlotType | None,
-                             BeforeValidator(empty_to_none),
-                             Field(title="Slot type", examples=["lecture", "tutorial"])]
+OptionalSlotType = Annotated[
+    SlotType | None,
+    BeforeValidator(empty_to_none),
+    Field(title="Slot type", examples=["lecture", "tutorial"]),
+]
 MultiSlotType = SingleOrSequence[SlotType]
 OptionalMultiSlotType = OptionalSingleOrSequence[SlotType]
 MultiMaterialType = SingleOrSequence[MaterialType]

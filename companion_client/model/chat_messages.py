@@ -22,9 +22,6 @@ class GPTBaseMessage(BaseModel, extra="ignore"):
 class GPTSystemMessage(GPTBaseMessage):
     type: Literal["system"] = "system"
 
-def none_to_false(value: bool | None) -> bool:
-    return value if value is not None else False
-
 class GPTAIMessage(GPTBaseMessage):
     type: Literal["ai"] = "ai"
     material_ids: Sequence[str] = []
@@ -37,8 +34,37 @@ class GPTAIMessage(GPTBaseMessage):
         self.topic_suggestions = topics
         self.topic_suggestions_id = [t.id for t in topics]
 
-
 class GPTHumanMessage(GPTBaseMessage):
     type: Literal["human"] = "human"
 
-type GPTMessage = GPTHumanMessage | GPTAIMessage
+class ImageUrl(BaseModel):
+    url: str
+    preview_url: str | None = None
+
+class ImageElement(BaseModel):
+    type: Literal["image_url"] = "image_url"
+    filename: str | None = None
+    image_url: ImageUrl
+    content_type: str | None = None
+
+    description: str | None = None
+
+class DocumentUrl(BaseModel):
+    url: str
+    preview_url: str | None = None
+
+class DocumentFileElement(BaseModel):
+    type: Literal["document_file"] = "document_file"
+    filename: str | None = None
+    content_type: str | None = None
+    document_url: DocumentUrl
+
+
+class GPTHumanImageMessage(GPTBaseMessage):
+    type: Literal["human-image"] = "human-image"
+
+    images: list[ImageElement] = []
+    document_files: list[DocumentFileElement] = []
+
+
+GPTMessage = GPTHumanMessage | GPTAIMessage | GPTHumanImageMessage | GPTSystemMessage
