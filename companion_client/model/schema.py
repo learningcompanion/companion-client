@@ -1,6 +1,10 @@
-from pydantic import BaseModel
+from __future__ import annotations
 
-from companion_client.model.enum import MaterialType
+from typing import Annotated
+
+from pydantic import BaseModel, BeforeValidator, Field
+
+from companion_client.model.enum import MaterialType, SlotType
 
 
 class SlotTypeDescription(BaseModel):
@@ -10,12 +14,18 @@ class SlotTypeDescription(BaseModel):
     from the CMS.
     """
 
-    id: str
+    id: Annotated[SlotType, BeforeValidator(lambda v: v.lower() if isinstance(v, str) else v)]
     title_short_de: str
     title_short_en: str
     title_long_en: str
     title_long_de: str
+    title_nonpropercourse_short_de: str | None = None
+    title_nonpropercourse_short_en: str | None = None
+    title_nonpropercourse_long_de: str | None = None
+    title_nonpropercourse_long_en: str | None = None
     icon: str | None = None
+    color: str | None = None
+    sort: int = 0
 
     def title_long(self, lang: str) -> str:
         return self.title_long_de if lang == "de" else self.title_long_en
@@ -26,6 +36,17 @@ class SlotTypeDescription(BaseModel):
     def title(self, lang: str) -> str:
         return self.title_long(lang)
 
+    def title_nonpropercourse_long(self, lang: str) -> str:
+        s = self.title_nonpropercourse_long_de if lang == "de" else self.title_nonpropercourse_long_en
+        return s if s is not None else self.title_long(lang)
+
+    def title_nonpropercourse_short(self, lang: str) -> str:
+        s = self.title_nonpropercourse_short_de if lang == "de" else self.title_nonpropercourse_short_en
+        return s if s is not None else self.title_short(lang)
+
+    def title_nonpropercourse(self, lang: str) -> str:
+        return self.title_nonpropercourse_long(lang)
+
 
 class MaterialTypeDescription(BaseModel):
     """
@@ -35,20 +56,35 @@ class MaterialTypeDescription(BaseModel):
     """
 
     id: int
-    material_type: MaterialType
+    material_type: Annotated[
+        MaterialType,
+        BeforeValidator(lambda v: v.lower() if isinstance(v, str) else v),
+        Field(validation_alias="material_type"),
+    ]
     material_long_de: str
     material_long_en: str
-    slot_specific: bool
+    material_long_nonpropercourse_de: str | None = None
+    material_long_nonpropercourse_en: str | None = None
+    slot_specific: bool = False
     icon: str | None = None
+    color: str = ""
+    is_additional: bool = False
 
     def title_long(self, lang: str) -> str:
         return self.material_long_de if lang == "de" else self.material_long_en
 
+    def title_long_nonpropercourse(self, lang: str) -> str:
+        t = self.material_long_nonpropercourse_de if lang == "de" else self.material_long_nonpropercourse_en
+        return t if t is not None else self.title_long(lang)
+
     def title_short(self, _) -> str:
-        return self.material_type
+        return str(self.material_type)
 
     def title(self, lang: str) -> str:
         return self.title_long(lang)
+
+    def title_nonpropercourse(self, lang: str) -> str:
+        return self.title_long_nonpropercourse(lang)
 
 
 class Question(BaseModel, frozen=True):
@@ -57,3 +93,39 @@ class Question(BaseModel, frozen=True):
     answer_text: str | None = None
     course: str
     semester: str | None = None
+
+
+class GPTFunction(BaseModel, frozen=True):
+    function_id: str
+    description: str | None = None
+    background_knowledge: str | None = None
+    deferred: bool = False
+
+
+class Toolset(BaseModel, frozen=True):
+    toolset_id: str
+    deferred: bool = False
+    description: str | None = None
+    mcp_url: str | None = None
+
+
+class PromptTemplateDesc(BaseModel, frozen=True):
+    """CMS prompt template returned by ``/v1/prompts`` (auth required)."""
+
+    id: int
+    prompt: str
+    description: str
+    course: str
+    active: bool
+    show_documents: bool
+    show_topics: bool
+    show_questions: bool
+    is_sticky: bool
+    export_agent: bool
+    title: str | None = None
+    intent_description: str | None = None
+    model: str | None = None
+    mode: str | None = None
+    functions: list[GPTFunction] = []
+    toolsets: list[Toolset] = []
+    include_course_functions: bool = True

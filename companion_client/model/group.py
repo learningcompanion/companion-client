@@ -1,17 +1,21 @@
+from __future__ import annotations
 
 from collections.abc import Sequence
 from enum import StrEnum
 from typing import Literal, Self
-from pydantic import BaseModel
 
-from companion_client.model.course_structure import CourseTopic, SlotTypeDescription, Section
+from pydantic import BaseModel, Field
+
 from companion_client.model.base import CourseType, GroupType
+from companion_client.model.course_structure import CourseTopic, Section
 from companion_client.model.material import Material
+from companion_client.model.schema import SlotTypeDescription
 
 
 class MaterialGroupType(StrEnum):
     SLOT = "slot"
     EXERCISE = "exercise"
+
 
 class MaterialGroup(BaseModel):
     title: str
@@ -19,11 +23,13 @@ class MaterialGroup(BaseModel):
     type: MaterialGroupType = MaterialGroupType.SLOT
     topics: Sequence[CourseTopic] | None = None
     section: Section | None = None
-    groups: Sequence[GroupType] | None = None
-    slot_id: int | None = None
+    groups: Sequence[GroupType] = []
+    slot_id: int | str | None = None
+    slot_starts_in_future: bool = False
     slot_title: str | None = None
     slot_description: str | None = None
     slot_type: SlotTypeDescription | None = None
+    start: str | None = None
     icon: str | None = None
     materials: Sequence[Material] = []
     material_label_by_type: bool = True
@@ -42,11 +48,12 @@ class MaterialGroup(BaseModel):
         for m in self.more_items:
             if m.course is not None:
                 return m.course
-
         return None
+
 
 MaterialOrGroup = Material | MaterialGroup
 MaterialOrGroupList = Sequence[MaterialOrGroup]
+
 
 class Displayable(BaseModel, frozen=True):
     id: int | str | None = None
@@ -61,3 +68,14 @@ class GroupResult(Displayable, frozen=True):
     topics: Sequence[CourseTopic] | None = None
     place: Literal["online", "hybrid", "in-person"] | None = None
 
+
+class SlotGroupedMaterials(BaseModel):
+    """
+    Parsed ``GET /v1/grouped/by-slot/{slot_type}/{course}/{semester}`` response.
+
+    The API returns a 2-tuple of mappings keyed by a stringified ``CourseInstanceSlot``.
+    Values are the card-style ``MaterialGroup`` per slot and any leftover materials.
+    """
+
+    groups: dict[str, MaterialGroup] = Field(default_factory=dict)
+    materials: dict[str, list[Material]] = Field(default_factory=dict)

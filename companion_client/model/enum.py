@@ -1,6 +1,8 @@
 from __future__ import annotations
+
 from enum import StrEnum
 from typing import Self
+
 
 class ArtifactType(StrEnum):
     QA = "qa"
@@ -11,13 +13,13 @@ class ArtifactType(StrEnum):
     NONE = "none"
 
 
-
 class SlotType(StrEnum):
     LECTURE = "lecture"
     WORKSHOP = "workshop"
     PRESENTATION = "presentation"
     EXAM = "exam"
     TUTORIAL = "tutorial"
+    INFO_EVENT = "infoevent"
 
     @classmethod
     def of(cls, s: str | None) -> Self | None:
@@ -25,7 +27,6 @@ class SlotType(StrEnum):
 
 
 class MaterialType(StrEnum):
-    ZOOM = "zoom"
     SLIDES = "slides"
     BOARD = "board"
     PORTFOLIOTASKS = "portfolio_tasks"
@@ -46,9 +47,7 @@ class MaterialType(StrEnum):
     EXTRABOOK = "extrabook"
     EXTRAARTICLE = "extraarticle"
     EXAMSHEET = "examsheet"
-    ILIAS = "ilias"
     TOOL = "tool"
-    BLOG = "blog"
     PROJECT = "project"
     LEARNINGVIDEO = "learning_video"
     OFFICIAL = "officialdoc"
@@ -56,7 +55,15 @@ class MaterialType(StrEnum):
 
     def is_slot_independent(self) -> bool:
         match self:
-            case MaterialType.SUMMARY | MaterialType.PLAYLIST | MaterialType.ILIAS | MaterialType.TOOL | MaterialType.ZOOM | MaterialType.PORTFOLIOTASKS | MaterialType.BLOG | MaterialType.LEARNINGVIDEO | MaterialType.OFFICIAL | MaterialType.THESIS:
+            case (
+                MaterialType.SUMMARY
+                | MaterialType.PLAYLIST
+                | MaterialType.TOOL
+                | MaterialType.PORTFOLIOTASKS
+                | MaterialType.LEARNINGVIDEO
+                | MaterialType.OFFICIAL
+                | MaterialType.THESIS
+            ):
                 return True
             case _:
                 return False
@@ -65,8 +72,8 @@ class MaterialType(StrEnum):
         return self in MaterialType.singletons()
 
     @classmethod
-    def singletons(cls) -> list["MaterialType"]:
-        return [MaterialType.ZOOM, MaterialType.EXAMSHEET, MaterialType.ILIAS, MaterialType.BLOG, MaterialType.PORTFOLIOTASKS]
+    def singletons(cls) -> list[MaterialType]:
+        return [MaterialType.EXAMSHEET, MaterialType.PORTFOLIOTASKS]
 
     @classmethod
     def of(cls, s: str | None) -> Self | None:

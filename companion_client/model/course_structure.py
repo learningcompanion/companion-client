@@ -1,16 +1,40 @@
-from typing import Literal, Sequence
-from pydantic import BaseModel
+from __future__ import annotations
 
-from companion_client.model.schema import SlotTypeDescription
+from collections.abc import Sequence
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from companion_client.model.schema import GPTFunction, SlotTypeDescription
+
+# Re-export for callers that imported GPTFunction from this module.
+__all__ = [
+    "CourseTopic",
+    "Section",
+    "CourseInstanceSlot",
+    "GPTFunction",
+    "CourseBotConfig",
+    "CourseDescription",
+    "CourseInstance",
+]
 
 
 class CourseTopic(BaseModel):
     id: str
-    title_de: str
-    title_en: str
+    uri: str | None = None
+    title_de: str | None = None
+    title_en: str | None = None
     sort_order: int = 999
     description: str | None = None
     summary: str | None = None
+    llm_description: str | None = None
+    learning_topic: bool = True
+    parent_id: str | None = None
+    related_ids: Sequence[str] = []
+    parent_topic: CourseTopic | None = None
+    related_topics: Sequence[CourseTopic] = []
+    date_created: str | None = None
+    date_updated: str | None = None
 
     def title_long(self, lang: str) -> str:
         return self.title(lang)
@@ -19,14 +43,19 @@ class CourseTopic(BaseModel):
         return self.title(lang)
 
     def title(self, lang: str) -> str:
-        return self.title_de if lang == "de" else self.title_en
+        t = self.title_de if lang == "de" else self.title_en
+        return t if t is not None else self.id
+
+    def description_for_llm(self) -> str:
+        return self.llm_description or self.description or ""
+
 
 class Section(BaseModel):
     seqno: int
-    seqno_padded: str
+    seqno_padded: str | None = None
     seqno_end: int | None = None
     seqno_end_padded: str | None = None
-    seqnos: list[int]
+    seqnos: list[int] | None = None
 
     seqno_perm: int | None = None
     seqno_perm_end: int | None = None
@@ -46,112 +75,185 @@ type SectionType = Section | int
 
 
 class CourseInstanceSlot(BaseModel, arbitrary_types_allowed=True):
-    id: int
+    id: int | str
+    uri: str | None = None
     course: str
     semester: str
     slot_type: SlotTypeDescription
     start: str | None = None
+    end: str | None = None
     title: str | None = None
     description: str | None = None
+    organizational_remark: str | None = None
     summary: str | None = None
+    short_summary: str | None = None
     groups: Sequence[str] | None = None
     seqno: int | None = None
     topics: Sequence[CourseTopic] | None = None
+    default_duration: int = 90
+    place: Literal["online", "hybrid", "in-person"] = "online"
+    confirmation_status: Literal["tentative", "confirmed"] = "confirmed"
+    rooms: Sequence[str] | None = None
+    proper_course: bool = True
+    date_created: str | None = None
+    date_updated: str | None = None
 
-class GPTFunction(BaseModel, frozen=True):
-    function_id: str
-    description: str | None = None
-    background_knowledge: str | None = None
 
-class CourseDescription(BaseModel):
-    course_short: str
-    course_long: str
-    description: str | None = None
-    default_language: str
-    icon: str | None = None
+class CourseBotConfig(BaseModel):
+    bot_intro: str | None = ""
 
-    proper_course: bool
-
-    # Features for companion
-    has_slots: bool
-    has_bot: bool
-    has_sections: bool
-    has_topics: bool
-    show_qa: bool
-    
-    # Bot UI configuration
-    bot_intro: str | None = None
     show_topic_suggestions: bool = True
+    topic_suggestions_placement: Literal["message", "document_box", "document_box_top", "below_message"] | None = (
+        "message"
+    )
     max_topic_suggestions: int = 3
-    topic_suggestions_placement: str | None = "message"
+    max_topic_suggestions_history: int = 2
 
     show_question_suggestions: bool = True
-    max_question_suggestions: int = 3
-    question_chips_placement: str  | None = "message"
+    question_chips_placement: Literal["message", "below_message"] | None = "message"
+    max_question_suggestions: int = 4
+    max_question_suggestions_history: int = 2
 
     show_thumbs_voting: bool = True
-
     show_similar_materials: bool = True
-    max_sources_display: int | None = 5
-
     show_sources: bool = True
-    max_score_sources_display: float | None = None
-
     in_place_nav: bool = True
     survey_link: str | None = None
 
-    # Agent
-    functions: list[GPTFunction] = []
-    use_agent: bool = True
+    max_sources_raw: int = 10
+    max_sources_context: int = 6
+    max_sources_display: int = 4
+    max_score_sources_context: float = 0
+    max_score_sources_display: float = 0
+    material_type_weight: float = 0
+    history_ttl_minutes: int = 60
+    max_history: int = 4
+    reranking_strategy: Literal["naive", "cohere", "jina", "decision"] = "naive"
 
-    # Bot backend configuraion
-    max_sources_raw: int
-    max_sources_context: int
-    max_score_sources_context: float
-    max_topic_suggestions_history: int
-    max_question_suggestions_history: int
-    material_type_weight: float
-    history_ttl_minutes: int
-    max_history: int
-    bot_temperature: float | None = None
-    bot_reasoning_effort: Literal["minimal", "low", "medium", "high"] | None = None
-    bot_reasoning_summary: Literal["concise", "detailed"] | None = None
-    bot_verbosity: Literal["low", "medium", "high"] | None = None
-
-    reranking_strategy: str | None = None
-    vectordb: str | None = None
-    model_question: str | None = None
-    model_answer: str | None = None
-    model_topic: str | None = None
-    model_slot_query: str | None = None
     source_template: str | None = None
     document_group_intro_template: str | None = None
-    group_sources: bool
-    prompt_for_info: bool
-    prompt_for_info_continue: bool
-    prompt_info_prompt: str | None = None
-    prompt_info_model: str | None = None
-    prompt_info_temperature: int | None = None
-    prompt_selection_strategy: str | None = None
-    prompt_selection_prompt: str | None = None
-    prompt_selection_model: str | None = None
-    prompt_selection_temperature: int | None = None
-    condense_history: bool
-    check_slot_prompt: bool
-    rewrite_query: bool
- 
+    group_sources: bool = False
+
+    condense_history: bool = False
+    check_slot_prompt: bool = True
+    rewrite_query: bool = True
+    show_thinking: bool = True
+    show_reasoning_summary: bool = False
+    use_preemptive_rag: bool = True
+
+    mcp_url: str | None = None
+
+
+class CourseDescription(CourseBotConfig):
+    course_short: str
+    course_long: str
+    default_language: str
+    proper_course: bool = False
+    cooperating_course: bool = False
+    is_active: bool = True
+    is_legacy: bool = False
+
+    description: str | None = None
+    handbook_description: str | None = None
+    icon: str | None = None
+
+    has_slots: bool = True
+    has_bot: bool = True
+    has_sections: bool = True
+    has_topics: bool = True
+    has_projects: bool = False
+    has_achievements: bool = False
+    show_overview: bool = True
+    show_qa: bool = False
+    require_auth: bool = False
+
+    course_codes: Sequence[str] = []
+    elective_study_programmes: Sequence[str] = []
+    elective_partitions: Sequence[str] = []
+    default_credits: int | None = None
+    ilias_course_url: str | None = None
+    miro_project_id: str | None = None
+
+    exam_miro_template: str | None = None
+    exam_zoom_link_full: str | None = None
+    exam_zoom_link_half: str | None = None
+    exam_nextcloud_folder: str | None = None
+
+    # Deprecated agent fields retained as optional for older payloads / chat models.
+    functions: list[GPTFunction] = Field(default_factory=list)
+    use_agent: bool = True
+
 
 class CourseInstance(BaseModel):
+    id: int
     course: str
     semester: str
-    description: str | None = None
+    course_description: CourseDescription
 
+    description: str | None = None
     default_lang: str | None = None
     course_default_lang: str | None = None
     override_lang: str | None = None
 
-    default_duration: int
-    complete: bool
+    default_duration: int = 90
+    oral_exam_duration: int = 30
+    complete: bool = False
+    is_active: bool = True
     intro: str | None = None
+    intro_top: str | None = None
 
-    course_description: CourseDescription
+    is_legacy: bool = False
+    is_open_for_joining: bool = True
+    catalog_status: Literal["full", "cooperating", "other"] = "other"
+    catalog_search_text: str = ""
+    teacher_name: str | None = None
+    exam_date_time: str | None = None
+
+    show_groups: bool = False
+    show_group_self_service: bool = False
+    chatplatform: Literal["zulip", "mattermost", "Matrix"] | None = "zulip"
+    chatplatform_link: str | None = None
+    matrix_space_id: str | None = None
+    matrix_channel_id: str | None = None
+
+    raumzeit_title: str | None = None
+    raumzeit_coursecodes: str | None = None
+    is_elective: bool = False
+    elective_partitions: Sequence[str] = []
+    elective_study_programmes: Sequence[str] = []
+    location_mode: Literal["online", "hybrid", "onsite"] | None = None
+
+    materials_whitelisted: bool = True
+    miro_group_template_id: str | None = None
+    study_board_miro_space: str | None = None
+    studyprogramme_semester: str | None = None
+
+    enable_ai_api_key_provisioning: bool = False
+    enable_on_demand_ai_api_key_provisioning: bool = True
+    ai_default_budget: float = 5.0
+
+    teacher_iz: str | None = None
+    teacher_zulip_id: int | None = None
+    teacher_mattermost_id: str | None = None
+    teacher_email: str | None = None
+    teacher_first_name: str | None = None
+    teacher_last_name: str | None = None
+
+    booking_url: str | None = None
+    booking_api_key: str | None = None
+    booking_durations: str | None = None
+    integrated_booking: bool = False
+    room_url: str | None = None
+    ilias_course_url: str | None = None
+    blog_url: str | None = None
+    credits: int | None = None
+
+    exam_type: str | None = None
+    online_per_default: bool = True
+    exam_period_begin: str | None = None
+    exam_period_end: str | None = None
+    exam_date: str | None = None
+    lock_student_edits: bool = False
+    exam_topic: CourseTopic | None = None
+    exam_prep_topic: CourseTopic | None = None
+    deadline_workflow_type: Literal["portfolio", "simple"] = "simple"

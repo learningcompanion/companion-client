@@ -2,7 +2,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import timedelta
 from enum import StrEnum
-from typing import Annotated, Any, Literal
+from typing import Any, Literal
 from pydantic import BaseModel
 from pydantic_core import ErrorDetails
 from companion_client.model.base import CourseType

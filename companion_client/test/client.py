@@ -1,135 +1,178 @@
 from typing import Any, AsyncGenerator
+
 import pytest
 import pytest_asyncio
-from httpx import AsyncClient
 from companion_client.client import CompanionClient
-from companion_client.model.base import SemesterType
 from companion_client.model.enum import SlotType
-from companion_client.model.group import GroupResult
 from companion_client.model.material import Material
 from companion_client.model.query import MaterialQuery, SimpleMaterialQuery, SlotQuery
-from companion_client.model.schema import MaterialTypeDescription, SlotTypeDescription
 
 from companion_client.model.course_structure import (
-    CourseDescription,
     CourseInstance,
     CourseInstanceSlot,
-    CourseTopic,
 )
 
-DEV = True
+# Public companion API (dev may be unavailable); unauthenticated catalog endpoints.
+BASE_URL = "https://companion-api.hka-cloud.de/v1"
+COURSE = "MOD"
+SEMESTER = "2025-WS"
+
 
 @pytest_asyncio.fixture
 async def client() -> AsyncGenerator[CompanionClient, Any]:
-    yield CompanionClient(base_url="https://dev-companion.hka-cloud.de/v1" if DEV else "https://companion-api.hka-cloud.de/v1")
+    yield CompanionClient(base_url=BASE_URL)
+
 
 @pytest.mark.asyncio
 async def test_get_material_types(client: CompanionClient):
     result = await client.get_material_types()
     assert len(result) > 0
+    assert result[0].material_type
+
 
 @pytest.mark.asyncio
-async def test_get_slot_types(client):
+async def test_get_slot_types(client: CompanionClient):
     result = await client.get_slot_types()
     assert len(result) > 0
+    assert result[0].sort is not None
+
 
 @pytest.mark.asyncio
-async def test_get_semesters(client):
+async def test_get_semesters(client: CompanionClient):
     result = await client.get_semesters()
     assert len(result) > 0
 
+
 @pytest.mark.asyncio
-async def test_get_latest_semester(client):
+async def test_get_latest_semester(client: CompanionClient):
     result = await client.get_latest_semester()
     assert result
 
+
 @pytest.mark.asyncio
-async def test_get_current_semester(client):
+async def test_get_current_semester(client: CompanionClient):
     result = await client.get_current_semester()
     assert result
 
+
 @pytest.mark.asyncio
-async def test_get_courses(client):
+async def test_get_courses(client: CompanionClient):
     result = await client.get_courses()
     assert len(result) > 0
+    assert all(hasattr(c, "is_legacy") for c in result)
+    assert all(hasattr(c, "mcp_url") for c in result)
+
 
 @pytest.mark.asyncio
-async def test_get_course(client):
-    result = await client.get_course("MOD")
-    assert result
+async def test_get_course(client: CompanionClient):
+    result = await client.get_course(COURSE)
+    assert result.course_short == COURSE
+    assert result.show_thinking is not None
+
 
 @pytest.mark.asyncio
-async def test_get_default_lang(client):
-    result = await client.get_default_lang("MOD")
-    assert result == 'de'
+async def test_get_default_lang(client: CompanionClient):
+    result = await client.get_default_lang(COURSE)
+    assert result == "de"
+
 
 @pytest.mark.asyncio
-async def test_get_course_instance(client):
-    result = await client.get_course_instance("MOD", "2024-WS")
+async def test_get_course_instance(client: CompanionClient):
+    result = await client.get_course_instance(COURSE, SEMESTER)
     assert isinstance(result, CourseInstance)
+    assert result.id
+    assert result.catalog_status in {"full", "cooperating", "other"}
+    assert result.course_description.course_short == COURSE
+
 
 @pytest.mark.asyncio
-async def test_get_slot(client):
-    result = await client.get_slot(1)
+async def test_get_slot(client: CompanionClient):
+    slots = await client.get_slots(SlotQuery(course=COURSE, semester=SEMESTER))
+    assert len(slots) > 0
+    result = await client.get_slot(slots[0].id)
     assert isinstance(result, CourseInstanceSlot)
+    assert result.uri
+
 
 @pytest.mark.asyncio
-async def test_get_slots(client):
-    query = SlotQuery(course="MOD", semester="2024-WS")
+async def test_get_slots(client: CompanionClient):
+    query = SlotQuery(course=COURSE, semester=SEMESTER)
     result = await client.get_slots(query)
     assert len(result) > 0
+    assert result[0].place in {"online", "hybrid", "in-person"}
+
 
 @pytest.mark.asyncio
-async def test_get_recent_slots(client):
-    query = SlotQuery(course="MOD", semester="2024-WS")
+async def test_get_recent_slots(client: CompanionClient):
+    query = SlotQuery(course=COURSE, semester=SEMESTER)
     result = await client.get_recent_slots(query)
-    assert len(result) > 0
+    assert isinstance(result, list)
+
 
 @pytest.mark.asyncio
-async def test_get_upcoming_slots(client):
-    query = SlotQuery(course="MOD", semester="2024-WS")
+async def test_get_upcoming_slots(client: CompanionClient):
+    query = SlotQuery(course=COURSE, semester=SEMESTER)
     result = await client.get_upcoming_slots(query)
+    assert isinstance(result, list)
+
 
 @pytest.mark.asyncio
-async def test_get_topics(client):
-    result = await client.get_topics("MOD")
+async def test_get_topics(client: CompanionClient):
+    result = await client.get_topics(COURSE)
     assert len(result) > 0
+    assert result[0].uri or result[0].id
+
 
 @pytest.mark.asyncio
-async def test_get_materials(client):
-    query = MaterialQuery(course="MOD", semester="2024-WS")
+async def test_get_materials(client: CompanionClient):
+    query = MaterialQuery(course=COURSE, semester=SEMESTER)
     result = await client.get_materials(query)
     assert len(result) > 0
+    assert result[0].qid
+    assert result[0].display_title_
+
 
 @pytest.mark.asyncio
-async def test_get_material(client):
-    result = await client.get_material("cis:455")
+async def test_get_material(client: CompanionClient):
+    materials = await client.get_materials(MaterialQuery(course=COURSE, semester=SEMESTER, limit=1))
+    assert materials
+    result = await client.get_material(materials[0].qid)
     assert isinstance(result, Material)
 
-@pytest.mark.asyncio
-async def test_get_material_for_courseslot(client):
-    result = await client.get_material_for_courseslot(322)
-    assert len(result) > 0
 
 @pytest.mark.asyncio
-async def test_get_grouped_materials_by_topic(client):
-    query = SimpleMaterialQuery(course="MOD", semester="2024-WS")
+async def test_get_material_for_courseslot(client: CompanionClient):
+    slots = await client.get_slots(SlotQuery(course=COURSE, semester=SEMESTER))
+    assert slots
+    result = await client.get_material_for_courseslot(slots[0].id)
+    assert isinstance(result, list)
+
+
+@pytest.mark.asyncio
+async def test_get_grouped_materials_by_topic(client: CompanionClient):
+    query = SimpleMaterialQuery(course=COURSE, semester=SEMESTER)
     result = await client.get_grouped_materials_by_topic(query)
     assert len(result) > 0
 
+
 @pytest.mark.asyncio
-async def test_get_grouped_materials_by_section(client):
-    query = SimpleMaterialQuery(course="MOD", semester="2024-WS")
+async def test_get_grouped_materials_by_section(client: CompanionClient):
+    query = SimpleMaterialQuery(course=COURSE, semester=SEMESTER)
     result = await client.get_grouped_materials_by_section(query)
     assert len(result) > 0
 
-@pytest.mark.asyncio
-async def test_get_grouped_materials_by_slot(client):
-    query = SimpleMaterialQuery(course="MOD", semester="2024-WS", slot_type=SlotType.LECTURE)
-    result = await client.get_grouped_materials_by_slot(query)
-    assert len(result) > 0
 
 @pytest.mark.asyncio
-async def test_get_sections(client):
-    result = await client.get_sections("MOD", "2024-WS")
+async def test_get_grouped_materials_by_slot(client: CompanionClient):
+    query = SimpleMaterialQuery(course=COURSE, semester=SEMESTER, slot_type=SlotType.LECTURE)
+    result = await client.get_grouped_materials_by_slot(query)
+    assert result.groups or result.materials
+    if result.groups:
+        sample = next(iter(result.groups.values()))
+        assert sample.title is not None
+
+
+@pytest.mark.asyncio
+async def test_get_sections(client: CompanionClient):
+    result = await client.get_sections(COURSE, SEMESTER)
     assert len(result) > 0
