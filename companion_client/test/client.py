@@ -81,7 +81,17 @@ async def test_get_course_instance(client: CompanionClient):
     result = await client.get_course_instance(COURSE, SEMESTER)
     assert isinstance(result, CourseInstance)
     assert result.id
+    assert result.semester == SEMESTER
     assert result.catalog_status in {"full", "cooperating", "other"}
+    assert result.course_description.course_short == COURSE
+
+
+@pytest.mark.asyncio
+async def test_get_course_instance_latest(client: CompanionClient):
+    result = await client.get_course_instance(COURSE, SEMESTER, latest=True)
+    assert isinstance(result, CourseInstance)
+    assert result.id
+    assert result.semester
     assert result.course_description.course_short == COURSE
 
 
