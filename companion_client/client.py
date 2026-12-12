@@ -142,8 +142,21 @@ class CompanionClient:
         return await self._get(f"/lang/{course}/{semester}")
 
     @validate_call
-    async def get_course_instance(self, course: str, semester: str) -> CourseInstance:
-        return await self._get_model(f"/course/{course}/{semester}", CourseInstance)
+    async def get_course_instance(
+        self, course: str, semester: str, *, latest: bool = False
+    ) -> CourseInstance:
+        """
+        Fetch a course instance for ``course`` in ``semester``.
+
+        By default (``latest=False``), the API returns 404 when no instance exists
+        for ``semester``. Pass ``latest=True`` to fall back to the most recent
+        available semester; callers should check ``semester`` on the result.
+        """
+        return await self._get_model(
+            f"/course/{course}/{semester}",
+            CourseInstance,
+            params={"latest": latest} if latest else {},
+        )
 
     @validate_call
     async def get_slot(self, slot_id: int | str) -> CourseInstanceSlot:

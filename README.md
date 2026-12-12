@@ -14,6 +14,16 @@ courses = await client.get_courses()
 mod = await client.get_course_instance("MOD", "2025-WS")
 ```
 
+`get_course_instance` requests the exact semester by default and raises
+`httpx.HTTPStatusError` (404) if no instance exists for that semester. Pass
+`latest=True` to fall back to the most recent available semester (check
+`semester` on the returned `CourseInstance`):
+
+```python
+mod = await client.get_course_instance("MOD", "2025-WS", latest=True)
+print(mod.semester)
+```
+
 Authenticated endpoints (e.g. `/prompts`) need a bearer token:
 
 ```python
