@@ -61,6 +61,15 @@ async def test_get_courses(client: CompanionClient):
     assert len(result) > 0
     assert all(hasattr(c, "is_legacy") for c in result)
     assert all(hasattr(c, "mcp_url") for c in result)
+    with_legacy = await client.get_courses(include_legacy=True)
+    assert len(with_legacy) >= len(result)
+
+
+@pytest.mark.asyncio
+async def test_get_courses_in_semester(client: CompanionClient):
+    result = await client.get_courses_in_semester(SEMESTER, include_legacy=True)
+    assert len(result) > 0
+    assert all(isinstance(ci, CourseInstance) for ci in result)
 
 
 @pytest.mark.asyncio
@@ -186,3 +195,15 @@ async def test_get_grouped_materials_by_slot(client: CompanionClient):
 async def test_get_sections(client: CompanionClient):
     result = await client.get_sections(COURSE, SEMESTER)
     assert len(result) > 0
+
+
+@pytest.mark.asyncio
+async def test_raumzeit_public_endpoints(client: CompanionClient):
+    departments = await client.raumzeit.get_departments()
+    assert len(departments) > 0
+    programmes = await client.raumzeit.get_study_programmes()
+    assert len(programmes) > 0
+    events = await client.raumzeit.get_events(semester=SEMESTER)
+    assert isinstance(events, list)
+    rooms = await client.raumzeit.get_iwi_rooms()
+    assert isinstance(rooms, list)

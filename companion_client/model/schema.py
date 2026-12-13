@@ -1,10 +1,13 @@
 from __future__ import annotations
 
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 from pydantic import BaseModel, BeforeValidator, Field
 
 from companion_client.model.enum import MaterialType, SlotType
+
+if TYPE_CHECKING:
+    from companion_client.model.course_structure import CourseTopic
 
 
 class SlotTypeDescription(BaseModel):
@@ -89,10 +92,14 @@ class MaterialTypeDescription(BaseModel):
 
 class Question(BaseModel, frozen=True):
     id: int
+    uri: str | None = None
     question: str | None = None
     answer_text: str | None = None
-    course: str
+    course: str | None = None
     semester: str | None = None
+    include_always: bool = False
+    public: bool = False
+    topic: CourseTopic | None = None
 
 
 class GPTFunction(BaseModel, frozen=True):

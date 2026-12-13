@@ -9,6 +9,7 @@ from companion_client.model.base import CourseType
 from companion_client.model.course_structure import CourseDescription, CourseTopic, GPTFunction
 from companion_client.model.group import MaterialGroup
 from companion_client.model.material import Material
+from companion_client.model.schema import Toolset
 from companion_client.model.similarity_search import DocumentChunk
 
 
@@ -147,8 +148,10 @@ class PromptTemplateDesc(BaseModel):
     id: int
     prompt: str
     description: str
+    title: str | None = None
     intent_description: str | None = None
     model: str | None = None
+    mode: str | None = None
     temperature: float | None = None
     reasoning_effort: Literal["minimal", "low", "medium", "high"] | None = None
     reasoning_summary: Literal["concise", "detailed"] | None = None
@@ -160,6 +163,9 @@ class PromptTemplateDesc(BaseModel):
     show_documents: bool
     show_topics: bool
     show_questions: bool
+    is_sticky: bool = False
+    export_agent: bool = False
 
     functions: Sequence[GPTFunction] = []
+    toolsets: Sequence[Toolset] = []
     include_course_functions: bool = True

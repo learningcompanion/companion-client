@@ -7,10 +7,16 @@ from companion_client.model.course_structure import CourseTopic
 from companion_client.model.similarity_search import DocumentChunk
 
 
+class TurnJudgement(BaseModel):
+    answered: float
+    flagged: bool
+
+
 class GPTBaseMessage(BaseModel, extra="ignore"):
-    type: Literal["system", "ai", "human"]
-    timestamp: datetime
+    type: Literal["system", "ai", "human", "human-image"]
+    timestamp: datetime | None = None
     content: str
+    summary: str | None = None
 
     req_id: str | None = None
     course: str | None = None
@@ -29,6 +35,8 @@ class GPTAIMessage(GPTBaseMessage):
     question_suggestions: Sequence[str] = []
     documents: Sequence[DocumentChunk] = []
     is_info_prompt: bool = False
+    prompt_template_id: int | None = None
+    turn_judgement: TurnJudgement | None = None
 
     def set_topic_suggestions(self, topics: Sequence[CourseTopic]) -> None:
         self.topic_suggestions = topics
