@@ -13,6 +13,8 @@ from pydantic import (
 from companion_client.admin import AdminClient
 from companion_client.chat_client import GptClient
 from companion_client.curriculum import CurriculumClient
+from companion_client.fs import FsClient
+from companion_client.matrix import MatrixClient
 from companion_client.me import MeClient
 from companion_client.model.base import (
     CourseType,
@@ -197,6 +199,8 @@ class CompanionClient:
         self._gpt = GptClient(self)
         self._admin = AdminClient(self)
         self._self_service = SelfServiceClient(self)
+        self._matrix = MatrixClient(self)
+        self._fs = FsClient(self)
 
     @property
     def curriculum(self) -> CurriculumClient:
@@ -233,6 +237,14 @@ class CompanionClient:
     @property
     def self_service(self) -> SelfServiceClient:
         return self._self_service
+
+    @property
+    def matrix(self) -> MatrixClient:
+        return self._matrix
+
+    @property
+    def fs(self) -> FsClient:
+        return self._fs
 
     async def _get(self, path: str, params: PARAMS | None = None) -> str:
         r = await self.client.get(path, params=_clean_params(params))

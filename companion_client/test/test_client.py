@@ -1675,3 +1675,151 @@ async def test_self_service_client_all_endpoints():
     assert len(seen) == 34
     assert ("PUT", "/v1/groups/MOD/2025-WS/groups/g1/achievement", {"achievement": "ach1"}) in seen
     assert ("DELETE", "/v1/groups/MOD/2025-WS/g1/achievement", {"achievement": "ach1"}) in seen
+
+
+# -- MatrixClient (5 endpoints) --------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_matrix_client_all_endpoints():
+    seen: list[tuple[str, str, dict[str, str], str | None, bytes]] = []
+    hit = {
+        "user_id": "@scha0001:matrix.h-ka.de",
+        "display_name": "Prof. Dr. Andreas Schmidt",
+        "iz": "scha0001",
+        "title": "Prof. Dr.",
+        "first_name": "Andreas",
+        "last_name": "Schmidt",
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(
+            (
+                request.method,
+                request.url.path,
+                dict(request.url.params),
+                request.headers.get("content-type"),
+                request.content,
+            )
+        )
+        p = request.url.path
+        if p in ("/v1/matrix/messages", "/v1/matrix/room-messages", "/v1/matrix/user-messages"):
+            return httpx.Response(200, json={"event_id": "$ev1"})
+        if p == "/v1/matrix/users":
+            return httpx.Response(200, json={"results": [hit], "limited": False})
+        if p == "/v1/matrix/users/scha0001":
+            return httpx.Response(200, json=hit)
+        raise AssertionError(f"Unexpected {request.method} {p}")
+
+    client = _mock_client(handler, token="jwt")
+    try:
+        r1 = await client.matrix.send_message("ab1234", "Hello **world**", format="markdown")
+        assert r1 == {"event_id": "$ev1"}
+        r2 = await client.matrix.send_room_message("!room:h-ka.de", "Reminder")
+        assert r2 == {"event_id": "$ev1"}
+        r3 = await client.matrix.send_user_message("ab1234", "**Hi**", sender="scha0001")
+        assert r3 == {"event_id": "$ev1"}
+        search = await client.matrix.search_users("Schmidt", limit=5)
+        assert search.limited is False
+        assert search.results[0].iz == "scha0001"
+        user = await client.matrix.get_user("scha0001")
+        assert user.last_name == "Schmidt"
+    finally:
+        await client.client.aclose()
+
+    assert len(seen) == 5
+    assert seen[0][2] == {"target": "ab1234", "format": "markdown"}
+    assert seen[0][3] == "text/plain; charset=utf-8"
+    assert seen[0][4] == b"Hello **world**"
+    assert seen[1][2] == {"room": "!room:h-ka.de"}
+    assert seen[1][4] == b"Reminder"
+    assert json.loads(seen[2][4].decode()) == {
+        "recipient": "ab1234",
+        "message": "**Hi**",
+        "sender": "scha0001",
+    }
+    assert seen[3][2] == {"q": "Schmidt", "limit": "5"}
+
+
+# -- FsClient (11 endpoints) -----------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_fs_client_all_11_endpoints():
+    seen: list[tuple[str, str, dict[str, str], bytes]] = []
+    entry = {
+        "name": "notes.md",
+        "path": "/MOD/notes.md",
+        "is_dir": False,
+        "size": 12,
+        "content_type": "text/markdown",
+        "writable": True,
+        "supports_history": True,
+        "supports_copy": True,
+        "material_type": "user_notes",
+    }
+    rev = {"ref": "abc123", "message": "Initial", "author": "ab1234", "date": "2025-10-01T10:00:00Z"}
+    hit = {
+        "path": "/MOD/slides.pdf",
+        "name": "slides.pdf",
+        "score": 0.91,
+        "snippet": "ER modeling...",
+        "source": "qdrant",
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.method, request.url.path, dict(request.url.params), request.content))
+        p = request.url.path
+        if p == "/v1/fs/list":
+            return httpx.Response(200, json=[entry])
+        if p in ("/v1/fs/stat", "/v1/fs/write", "/v1/fs/mkdir", "/v1/fs/move", "/v1/fs/copy", "/v1/fs/restore"):
+            return httpx.Response(200, json=entry)
+        if p == "/v1/fs/download":
+            return httpx.Response(200, content=b"# Hello file", headers={"content-type": "text/markdown"})
+        if p == "/v1/fs/delete":
+            return httpx.Response(200, json={"deleted": True})
+        if p == "/v1/fs/history":
+            return httpx.Response(200, json=[rev])
+        if p == "/v1/fs/semantic-search":
+            return httpx.Response(200, json=[hit])
+        raise AssertionError(f"Unexpected {request.method} {p}")
+
+    client = _mock_client(handler, token="jwt")
+    try:
+        listed = await client.fs.list("/MOD", lang="de")
+        assert listed[0].material_type == "user_notes"
+        st = await client.fs.stat("/MOD/notes.md")
+        assert st.writable is True
+        raw = await client.fs.download("/MOD/notes.md")
+        assert raw == b"# Hello file"
+        written = await client.fs.write(
+            "/MOD/notes.md", "# Updated", content_type="text/markdown", lang="de"
+        )
+        assert written.path == "/MOD/notes.md"
+        await client.fs.mkdir("/MOD/sub")
+        await client.fs.move("/MOD/notes.md", "/MOD/sub/notes.md")
+        await client.fs.copy("/MOD/sub/notes.md", "/MOD/copy.md")
+        hist = await client.fs.history("/MOD/notes.md", limit=5)
+        assert hist[0].ref == "abc123"
+        await client.fs.restore("/MOD/notes.md", "abc123")
+        hits = await client.fs.semantic_search("ER modeling", limit=10, lang="en")
+        assert hits[0].score == 0.91
+        deleted = await client.fs.delete("/MOD/copy.md")
+        assert deleted == {"deleted": True}
+    finally:
+        await client.client.aclose()
+
+    assert len(seen) == 11
+    assert seen[0][:3] == ("GET", "/v1/fs/list", {"path": "/MOD", "lang": "de"})
+    assert seen[3] == ("PUT", "/v1/fs/write", {"path": "/MOD/notes.md", "lang": "de"}, b"# Updated")
+    assert seen[5][:3] == (
+        "POST",
+        "/v1/fs/move",
+        {"from_path": "/MOD/notes.md", "to_path": "/MOD/sub/notes.md"},
+    )
+    assert seen[8][:3] == ("POST", "/v1/fs/restore", {"path": "/MOD/notes.md", "ref": "abc123"})
+    assert seen[9][:3] == (
+        "GET",
+        "/v1/fs/semantic-search",
+        {"q": "ER modeling", "limit": "10", "lang": "en"},
+    )

@@ -4,6 +4,8 @@ from companion_client.admin import AdminClient
 from companion_client.chat_client import CompanionChatClient, GptClient
 from companion_client.client import CompanionClient
 from companion_client.curriculum import CurriculumClient
+from companion_client.fs import FsClient
+from companion_client.matrix import MatrixClient
 from companion_client.me import MeClient
 from companion_client.raumzeit import RaumzeitClient
 from companion_client.self_service import SelfServiceClient
@@ -23,4 +25,6 @@ __all__ = [
     "TasksClient",
     "AdminClient",
     "SelfServiceClient",
+    "MatrixClient",
+    "FsClient",
 ]
