@@ -13,6 +13,12 @@ class ArtifactType(StrEnum):
     NONE = "none"
 
 
+class RecentStrategy(StrEnum):
+    LAST = "last"
+    NEXT = "next"
+    ALL = "all"
+
+
 class SlotType(StrEnum):
     LECTURE = "lecture"
     WORKSHOP = "workshop"

@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from companion_client.model.schema import GPTFunction, SlotTypeDescription
+from companion_client.model.schema import GPTFunction, Question, SlotTypeDescription
 
 # Re-export for callers that imported GPTFunction from this module.
 __all__ = [
@@ -13,6 +13,12 @@ __all__ = [
     "Section",
     "CourseInstanceSlot",
     "GPTFunction",
+    "TeacherInfo",
+    "ContactInfo",
+    "GuidelineInfo",
+    "UmbrellaPlacement",
+    "UmbrellaPartInfo",
+    "UmbrellaModuleInfo",
     "CourseBotConfig",
     "CourseDescription",
     "CourseInstance",
@@ -99,6 +105,70 @@ class CourseInstanceSlot(BaseModel, arbitrary_types_allowed=True):
     date_updated: str | None = None
 
 
+class TeacherInfo(BaseModel):
+    id: str
+    first_name: str | None = None
+    last_name: str | None = None
+    title: str | None = None
+    email: str | None = None
+    alt_email: str | None = None
+    matrix_id: str | None = None
+    pref_modes: Sequence[str] = Field(default_factory=list)
+    role: str | None = None
+    departments: Sequence[str] = Field(default_factory=list)
+    is_cooperating: bool = False
+
+
+class ContactInfo(BaseModel):
+    name: str
+    email: str | None = None
+    id: str | None = None
+
+
+class GuidelineInfo(BaseModel):
+    url: str
+    titles: dict[str, str] = Field(default_factory=dict)
+    lang: str | None = None
+
+
+class UmbrellaPlacement(BaseModel):
+    programme: str
+    semester: int
+
+
+class UmbrellaPartInfo(BaseModel):
+    id: str
+    title: str | None = None
+    ects: int | None = None
+    semester: int | None = None
+    variants: dict[str, dict[str, str]] = Field(default_factory=dict)
+
+
+class UmbrellaModuleInfo(BaseModel):
+    id: str
+    kind: Literal["thesis", "internship"]
+    codes: Sequence[str] = Field(default_factory=list)
+    title: str | None = None
+    ects: int | None = None
+    placements: Sequence[UmbrellaPlacement] = Field(default_factory=list)
+    programmes: Sequence[str] = Field(default_factory=list)
+    description: str | None = None
+    ungraded: bool = False
+    responsible: TeacherInfo | None = None
+    coordinators: Sequence[ContactInfo] = Field(default_factory=list)
+    abroad_coordinators: Sequence[ContactInfo] = Field(default_factory=list)
+    management_url: str | None = None
+    thesis_duration_months: int | None = None
+    guidelines: Sequence[GuidelineInfo] = Field(default_factory=list)
+    main_parts: Sequence[str] = Field(default_factory=list)
+    parts: Sequence[UmbrellaPartInfo] = Field(default_factory=list)
+    requires: Sequence[str] = Field(default_factory=list)
+    members: Sequence[str] = Field(default_factory=list)
+    variant_ids: Sequence[str] = Field(default_factory=list)
+    contacts: Sequence[ContactInfo] = Field(default_factory=list)
+    variants: dict[str, dict[str, str]] = Field(default_factory=dict)
+
+
 class CourseBotConfig(BaseModel):
     bot_intro: str | None = ""
 
@@ -174,6 +244,10 @@ class CourseDescription(CourseBotConfig):
     ilias_course_url: str | None = None
     miro_project_id: str | None = None
 
+    module_kind: Literal["thesis", "internship"] | None = None
+    umbrella: UmbrellaModuleInfo | None = None
+    variants: dict[str, dict[str, str]] = Field(default_factory=dict)
+
     exam_miro_template: str | None = None
     exam_zoom_link_full: str | None = None
     exam_zoom_link_half: str | None = None
@@ -208,6 +282,8 @@ class CourseInstance(BaseModel):
     catalog_search_text: str = ""
     teacher_name: str | None = None
     exam_date_time: str | None = None
+    midterm_date_time: str | None = None
+    variants: dict[str, dict[str, str]] = Field(default_factory=dict)
 
     show_groups: bool = False
     show_group_self_service: bool = False
@@ -221,10 +297,12 @@ class CourseInstance(BaseModel):
     is_elective: bool = False
     elective_partitions: Sequence[str] = []
     elective_study_programmes: Sequence[str] = []
+    complementary_programmes: Sequence[str] = Field(default_factory=list)
     location_mode: Literal["online", "hybrid", "onsite"] | None = None
 
     materials_whitelisted: bool = True
     miro_group_template_id: str | None = None
+    group_canvas_schema: str | None = None
     study_board_miro_space: str | None = None
     studyprogramme_semester: str | None = None
 
@@ -253,7 +331,11 @@ class CourseInstance(BaseModel):
     exam_period_begin: str | None = None
     exam_period_end: str | None = None
     exam_date: str | None = None
+    midterm_date: str | None = None
     lock_student_edits: bool = False
     exam_topic: CourseTopic | None = None
     exam_prep_topic: CourseTopic | None = None
     deadline_workflow_type: Literal["portfolio", "simple"] = "simple"
+
+
+Question.model_rebuild(_types_namespace={"CourseTopic": CourseTopic})

@@ -2,8 +2,21 @@ from collections.abc import Sequence
 
 from pydantic import BaseModel, NonNegativeInt, PositiveInt
 from pydantic_extra_types.pendulum_dt import DateTime as PendulumDateTime
-from companion_client.model.base import SafeStr, OptionalCourseType, OptionalSemesterType, OptionalGroupType, OptionalSlotType, OptionalMultiGroupType, OptionalMultiSlotType, OptionalMultiMaterialType
+
+from companion_client.model.base import (
+    OptionalCourseType,
+    OptionalGroupType,
+    OptionalLangType,
+    OptionalMultiGroupType,
+    OptionalMultiMaterialType,
+    OptionalMultiSlotType,
+    OptionalSemesterType,
+    OptionalSlotType,
+    SafeStr,
+)
+from companion_client.model.enum import MaterialType, RecentStrategy
 from companion_client.model.schema import MaterialTypeDescription
+
 
 class QueryBase(BaseModel, frozen=True):
     course: OptionalCourseType = None
@@ -18,10 +31,13 @@ class SimpleMaterialQuery(QueryBase, frozen=True):
     seqno: NonNegativeInt | None = None
     topic: SafeStr | None = None
     slot_type: OptionalSlotType = None
+    slot_specific: bool | None = None
 
-    material_type: MaterialTypeDescription | None = None
+    material_type: MaterialType | MaterialTypeDescription | None = None
     textual_query: str | None = None
     aggregate: bool = False
+    lang: OptionalLangType = None
+    recent: RecentStrategy | None = None
 
 
 class CompanionQuery(QueryBase, arbitrary_types_allowed=True, frozen=True):
@@ -41,11 +57,18 @@ class CompanionQuery(QueryBase, arbitrary_types_allowed=True, frozen=True):
 
     limit: PositiveInt | None = None
 
+
 class SlotQuery(CompanionQuery, frozen=True):
-    """ Represents a conjunctive query for slots"""
-    pass
+    """Represents a conjunctive query for slots."""
+
+    k: PositiveInt | None = None
+    textual_query: str | None = None
+
 
 class MaterialQuery(CompanionQuery, frozen=True):
-    """ Represents a conjunctive query for materials"""
+    """Represents a conjunctive query for materials."""
+
     material_type: OptionalMultiMaterialType = None
+    slot_specific: bool | None = None
+    aggregate: bool | None = None
     textual_query: str | None = None

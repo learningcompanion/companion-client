@@ -24,5 +24,8 @@ class DocumentChunk(BaseModel):
     similarity_score: float | None = None
     url: str | None = None
     etag: str | None = None
+    fragment: str | None = None
+    owner: str | None = None
+    repo: str | None = None
     material: Material | None = None
 
