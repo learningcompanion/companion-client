@@ -5,11 +5,11 @@ from enum import StrEnum
 from typing import Any, Literal
 from pydantic import BaseModel
 from pydantic_core import ErrorDetails
-from companion_client.model.base import CourseType
-from companion_client.model.course_structure import CourseDescription, CourseTopic, GPTFunction
+from companion_client.model.chat_messages import GPTMessage
+from companion_client.model.course_structure import CourseDescription, CourseTopic
 from companion_client.model.group import MaterialGroup
 from companion_client.model.material import Material
-from companion_client.model.schema import Toolset
+from companion_client.model.schema import PromptTemplateDesc
 from companion_client.model.similarity_search import DocumentChunk
 
 
@@ -144,28 +144,96 @@ class ChatStreamingThinkingResponse(ChatStreamingResponse, frozen=True):
     value: str
     type: StreamingResponseType = StreamingResponseType.THINKING
 
-class PromptTemplateDesc(BaseModel):
-    id: int
-    prompt: str
-    description: str
-    title: str | None = None
-    intent_description: str | None = None
-    model: str | None = None
-    mode: str | None = None
-    temperature: float | None = None
-    reasoning_effort: Literal["minimal", "low", "medium", "high"] | None = None
-    reasoning_summary: Literal["concise", "detailed"] | None = None
-    verbosity: Literal["low", "medium", "high"] | None = None
 
-    course: CourseType
-    active: bool
+class ChatRequest(BaseModel):
+    """Request body for ``POST /v1/me/chat`` and ``POST /v1/me/chat/stream``."""
 
-    show_documents: bool
-    show_topics: bool
-    show_questions: bool
-    is_sticky: bool = False
-    export_agent: bool = False
+    message: str
+    conversation_id: str | None = None
+    thread_id: str | None = None
 
-    functions: Sequence[GPTFunction] = []
-    toolsets: Sequence[Toolset] = []
-    include_course_functions: bool = True
+
+class ChatAnswer(BaseModel):
+    """Response from ``POST /v1/me/chat``."""
+
+    conversation_id: str | None = None
+    thread_id: str
+    answer: str
+
+
+class ChatStreamEvent(BaseModel):
+    """Single server-sent event emitted by ``POST /v1/me/chat/stream``."""
+
+    event: str = "message"
+    data: Any = None
+    raw: str = ""
+
+
+class HistoryMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    text: str
+    at: str
+
+
+class ThreadSummary(BaseModel):
+    thread_id: str
+    title: str
+    last_request: str | None = None
+    created_at: str | None = None
+
+
+class ThreadHistory(BaseModel):
+    thread_id: str
+    title: str
+    messages: list[HistoryMessage] = []
+
+
+class GPTResponse(BaseModel):
+    """Response from ``POST /gpt/v1/{course}/chat``."""
+
+    thread_id: str
+    user_id: str | None = None
+    messages: list[GPTMessage] = []
+
+
+class UploadFileResponse(BaseModel):
+    """Response from ``POST /gpt/v1/upload``."""
+
+    user_id: str
+    thread_id: str
+    req_id: str
+    key: str
+
+
+__all__ = [
+    "CourseAware",
+    "ThreadAware",
+    "SessionAware",
+    "ImageOrDocumentUpload",
+    "ChatStreamingRequest",
+    "StreamingResponseType",
+    "ChatStreamingResponse",
+    "ChatStreamingResponseStart",
+    "ChatStreamingResponseEnd",
+    "ChatStreamingMaterialResponse",
+    "ChatStreamingStartChunkResponse",
+    "ChatStreamingChunkResponse",
+    "ChatStreamingFullResponse",
+    "ChatStreamingSourcesResponse",
+    "ChatStreamingTopicSuggestionResponse",
+    "ChatStreamingQuerySuggestionResponse",
+    "ChatStreamingToolResponse",
+    "ChatStreamingToolCallCompleted",
+    "ChatStreamingToolCallStarted",
+    "ChatStreamingToolCallRetrying",
+    "ChatStreamingThinkingResponse",
+    "PromptTemplateDesc",
+    "ChatRequest",
+    "ChatAnswer",
+    "ChatStreamEvent",
+    "HistoryMessage",
+    "ThreadSummary",
+    "ThreadHistory",
+    "GPTResponse",
+    "UploadFileResponse",
+]

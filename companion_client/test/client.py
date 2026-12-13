@@ -207,3 +207,36 @@ async def test_raumzeit_public_endpoints(client: CompanionClient):
     assert isinstance(events, list)
     rooms = await client.raumzeit.get_iwi_rooms()
     assert isinstance(rooms, list)
+
+
+@pytest.mark.asyncio
+async def test_public_catalog_batch2_endpoints(client: CompanionClient):
+    item_kinds = await client.get_item_kinds()
+    assert len(item_kinds) > 0
+
+    deadlines = await client.get_deadlines(COURSE, SEMESTER)
+    assert isinstance(deadlines, list)
+
+    questions = await client.get_questions(COURSE, SEMESTER)
+    assert isinstance(questions, list)
+
+    journey = await client.get_journey(COURSE, SEMESTER)
+    assert isinstance(journey, list)
+
+    todos = await client.get_todos(COURSE, SEMESTER)
+    assert isinstance(todos, list)
+
+    sections = await client.get_sections(COURSE, SEMESTER)
+    assert len(sections) > 0
+    overview = await client.get_section_overview(COURSE, SEMESTER, sections[0].seqno)
+    assert overview.title
+
+    found_slots = await client.search_slots(SlotQuery(course=COURSE, semester=SEMESTER, limit=2))
+    assert len(found_slots) > 0
+
+    materials = await client.get_materials(
+        MaterialQuery(course=COURSE, semester=SEMESTER, limit=1)
+    )
+    assert len(materials) > 0
+    by_qid = await client.get_material_by_qid(materials[0].qid)
+    assert by_qid.qid == materials[0].qid

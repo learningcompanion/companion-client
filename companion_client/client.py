@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Annotated, Any, Literal, Sequence, TypeVar
 
 from httpx import AsyncClient
@@ -9,6 +10,7 @@ from pydantic import (
     validate_call,
 )
 
+from companion_client.chat_client import GptClient
 from companion_client.curriculum import CurriculumClient
 from companion_client.me import MeClient, TeachingClient
 from companion_client.model.base import (
@@ -21,7 +23,12 @@ from companion_client.model.course_structure import (
     CourseInstance,
     CourseInstanceSlot,
     CourseTopic,
+    Deadline,
+    JourneyItemApiNode,
+    JourneyItemMaterialsResponse,
     Section,
+    SectionOverview,
+    TodoWithMaterials,
 )
 from companion_client.model.group import (
     GroupResult,
@@ -31,13 +38,17 @@ from companion_client.model.group import (
 from companion_client.model.material import Material
 from companion_client.model.query import MaterialQuery, SimpleMaterialQuery, SlotQuery
 from companion_client.model.schema import (
+    ItemKindDescription,
     MaterialTypeDescription,
+    PromptFragment,
     PromptTemplateDesc,
+    Question,
     SlotTypeDescription,
 )
 from companion_client.model.similarity_search import DocumentChunk
 from companion_client.raumzeit import RaumzeitClient
 from companion_client.study_info import StudyInfoClient
+from companion_client.tasks import TasksClient
 
 type PARAMS = dict[str, str | int | bool | Sequence[str | int] | None]
 
@@ -141,17 +152,40 @@ def serialize(value: Any) -> str | None:
     return str(value) if value else None
 
 
+def _iso_dt(value: datetime | str | None) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return value
+    return value.isoformat()
+
+
+def _material_search_body(q: MaterialQuery) -> dict[str, Any]:
+    """Serialize ``MaterialQuery`` to the ``MaterialSlotPeriodRequestExtended`` body for ``POST /v1/materials``."""
+    raw = q.model_dump(mode="json", exclude_none=True)
+    rename = {
+        "start_date": "start",
+        "end_date": "end",
+        "slot_type": "slot",
+        "material_type": "material",
+    }
+    return {rename.get(k, k): v for k, v in raw.items() if v != ""}
+
+
 class CompanionClient:
-    def __init__(self, base_url: str, token: str = ""):
+    def __init__(self, base_url: str, token: str = "", *, timeout: float | None = 30.0):
         self.client = AsyncClient(
             base_url=base_url,
             headers={"Authorization": f"Bearer {token}"} if token else {},
+            timeout=timeout,
         )
         self._curriculum = CurriculumClient(self)
         self._study_info = StudyInfoClient(self)
         self._raumzeit = RaumzeitClient(self)
         self._me = MeClient(self)
         self._teaching = TeachingClient(self)
+        self._tasks = TasksClient(self)
+        self._gpt = GptClient(self)
 
     @property
     def curriculum(self) -> CurriculumClient:
@@ -172,6 +206,14 @@ class CompanionClient:
     @property
     def teaching(self) -> TeachingClient:
         return self._teaching
+
+    @property
+    def tasks(self) -> TasksClient:
+        return self._tasks
+
+    @property
+    def gpt(self) -> GptClient:
+        return self._gpt
 
     async def _get(self, path: str, params: PARAMS | None = None) -> str:
         r = await self.client.get(path, params=_clean_params(params))
@@ -279,6 +321,25 @@ class CompanionClient:
     ) -> None:
         r = await self.client.put(path, json=body, params=_clean_params(params))
         r.raise_for_status()
+
+    async def _post_model_list(
+        self,
+        path: str,
+        model: type[T],
+        body: dict[str, Any] | None = None,
+        params: PARAMS | None = None,
+    ) -> Sequence[T]:
+        r = await self.client.post(path, json=body, params=_clean_params(params))
+        r.raise_for_status()
+        items = TypeAdapter(list).validate_json(r.text)
+        return [model.model_validate(x) for x in items]
+
+    async def _delete_model(
+        self, path: str, model: type[T], params: PARAMS | None = None
+    ) -> T:
+        r = await self.client.delete(path, params=_clean_params(params))
+        r.raise_for_status()
+        return model.model_validate_json(r.text)
 
     async def _delete(self, path: str, params: PARAMS | None = None) -> None:
         r = await self.client.delete(path, params=_clean_params(params))
@@ -539,3 +600,176 @@ class CompanionClient:
     ) -> Sequence[PromptTemplateDesc]:
         path = f"/prompts/{course}" if course is not None else "/prompts"
         return await self._get_model_list(path, PromptTemplateDesc)
+
+    @validate_call
+    async def get_prompt_fragments(
+        self, function_id: str | None = None
+    ) -> dict[str, PromptFragment]:
+        path = (
+            f"/promptfragments/{function_id}"
+            if function_id is not None
+            else "/promptfragments"
+        )
+        raw = await self._get_json(path)
+        return {str(k): PromptFragment.model_validate(v) for k, v in raw.items()}
+
+    @validate_call
+    async def get_feedback_rules(self, model: str) -> str:
+        return str(await self._get_json(f"/feedback-rules/{model}"))
+
+    @validate_call
+    async def get_material_by_qid(self, material_qid: str) -> Material:
+        return await self._get_model(f"/material/{material_qid}", Material)
+
+    @validate_call
+    async def search_materials(self, q: MaterialQuery) -> Sequence[Material]:
+        """Structured/semantic material search via ``POST /v1/materials``."""
+        return await self._post_model_list(
+            "/materials", Material, body=_material_search_body(q)
+        )
+
+    @validate_call
+    async def search_slots(self, q: SlotQuery) -> Sequence[CourseInstanceSlot]:
+        """Structured/semantic slot search via ``POST /v1/slots``."""
+        return await self._post_model_list(
+            "/slots",
+            CourseInstanceSlot,
+            body=q.model_dump(mode="json", exclude_none=True),
+        )
+
+    @validate_call
+    async def get_section_overview(
+        self,
+        course: CourseType,
+        semester: SemesterType,
+        seqno: int,
+        *,
+        group: str | None = None,
+        aggregate: bool = True,
+        lang: str | None = None,
+    ) -> SectionOverview:
+        return await self._get_model(
+            f"/section/overview/{course}/{semester}/{seqno}",
+            SectionOverview,
+            params={
+                "group": group,
+                "aggregate": False if not aggregate else None,
+                "lang": lang,
+            },
+        )
+
+    @validate_call
+    async def get_deadlines(
+        self, course: CourseType, semester: SemesterType | None = None
+    ) -> Sequence[Deadline]:
+        path = (
+            f"/deadlines/{course}/{semester}"
+            if semester is not None
+            else f"/deadlines/{course}"
+        )
+        return await self._get_model_list(path, Deadline)
+
+    @validate_call
+    async def get_question(self, question_id: int) -> Question:
+        return await self._get_model(f"/question/{question_id}", Question)
+
+    @validate_call
+    async def get_questions(
+        self,
+        course: CourseType,
+        semester: SemesterType | None = None,
+        *,
+        semester_independent: bool = True,
+        only_published: bool = False,
+        textual_query: str | None = None,
+        limit: PositiveInt | None = None,
+    ) -> Sequence[Question]:
+        if semester is None:
+            return await self._get_model_list(
+                f"/questions/{course}",
+                Question,
+                params={"only_published": True if only_published else None},
+            )
+        return await self._get_model_list(
+            f"/questions/{course}/{semester}",
+            Question,
+            params={
+                "semester_independent": False if not semester_independent else None,
+                "only_published": True if only_published else None,
+                "textual_query": textual_query,
+                "limit": limit,
+            },
+        )
+
+    @validate_call
+    async def get_item_kinds(self) -> Sequence[ItemKindDescription]:
+        return await self._get_model_list("/itemkinds", ItemKindDescription)
+
+    @validate_call
+    async def get_journey(
+        self,
+        course: CourseType,
+        semester: SemesterType,
+        *,
+        start_date: datetime | str | None = None,
+        end_date: datetime | str | None = None,
+    ) -> Sequence[JourneyItemApiNode]:
+        return await self._get_model_list(
+            f"/journey/{course}/{semester}",
+            JourneyItemApiNode,
+            params={
+                "start_date": _iso_dt(start_date),
+                "end_date": _iso_dt(end_date),
+            },
+        )
+
+    @validate_call
+    async def get_journey_item_materials(
+        self,
+        course: CourseType,
+        semester: SemesterType,
+        item_id: int,
+        *,
+        lang: str | None = None,
+    ) -> JourneyItemMaterialsResponse:
+        return await self._get_model(
+            f"/journey/{course}/{semester}/item/{item_id}/materials",
+            JourneyItemMaterialsResponse,
+            params={"lang": lang},
+        )
+
+    @validate_call
+    async def get_journey_topic(
+        self,
+        course: CourseType,
+        semester: SemesterType,
+        topic_id: str,
+    ) -> JourneyItemApiNode:
+        return await self._get_model(
+            f"/journey/{course}/{semester}/topic/{topic_id}",
+            JourneyItemApiNode,
+        )
+
+    @validate_call
+    async def get_todos(
+        self, course: CourseType, semester: SemesterType
+    ) -> Sequence[TodoWithMaterials]:
+        return await self._get_model_list(
+            f"/todos/{course}/{semester}", TodoWithMaterials
+        )
+
+    @validate_call
+    async def get_todos_for_slot(
+        self, slot_id: int
+    ) -> Sequence[TodoWithMaterials]:
+        return await self._get_model_list(
+            f"/todos/slot/{slot_id}", TodoWithMaterials
+        )
+
+    @validate_call
+    async def get_todos_for_journey_item(
+        self, journey_item_id: int
+    ) -> Sequence[TodoWithMaterials]:
+        return await self._get_model_list(
+            f"/todos/journey-item/{journey_item_id}", TodoWithMaterials
+        )

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, Literal
 
 from pydantic import BaseModel, BeforeValidator, Field
 
@@ -116,6 +116,27 @@ class Toolset(BaseModel, frozen=True):
     mcp_url: str | None = None
 
 
+class PromptFragment(BaseModel, frozen=True):
+    id: str
+    content: str
+
+
+class ItemKindDescription(BaseModel, frozen=True):
+    kind: str
+    icon: str | None = None
+    color: str | None = None
+    title_short_de: str
+    title_short_en: str
+    title_long_de: str
+    title_long_en: str
+
+    def title_short(self, lang: str) -> str:
+        return self.title_short_de if lang == "de" else self.title_short_en
+
+    def title_long(self, lang: str) -> str:
+        return self.title_long_de if lang == "de" else self.title_long_en
+
+
 class PromptTemplateDesc(BaseModel, frozen=True):
     """CMS prompt template returned by ``/v1/prompts`` (auth required)."""
 
@@ -127,12 +148,16 @@ class PromptTemplateDesc(BaseModel, frozen=True):
     show_documents: bool
     show_topics: bool
     show_questions: bool
-    is_sticky: bool
-    export_agent: bool
+    is_sticky: bool = False
+    export_agent: bool = False
     title: str | None = None
     intent_description: str | None = None
     model: str | None = None
     mode: str | None = None
-    functions: list[GPTFunction] = []
-    toolsets: list[Toolset] = []
+    temperature: float | None = None
+    reasoning_effort: Literal["minimal", "low", "medium", "high"] | None = None
+    reasoning_summary: Literal["concise", "detailed"] | None = None
+    verbosity: Literal["low", "medium", "high"] | None = None
+    functions: list[GPTFunction] = Field(default_factory=list)
+    toolsets: list[Toolset] = Field(default_factory=list)
     include_course_functions: bool = True

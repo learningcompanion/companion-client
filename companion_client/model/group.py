@@ -7,7 +7,15 @@ from typing import Literal, Self
 from pydantic import BaseModel, Field
 
 from companion_client.model.base import CourseType, GroupType
-from companion_client.model.course_structure import CourseTopic, Section
+from companion_client.model.course_structure import (
+    CourseTopic,
+    JourneyItemMaterialsResponse,
+    JourneyRecordingDetail,
+    JourneySlideEntry,
+    Section,
+    SectionOverview,
+    TodoWithMaterials,
+)
 from companion_client.model.material import Material
 from companion_client.model.schema import SlotTypeDescription
 
@@ -79,3 +87,11 @@ class SlotGroupedMaterials(BaseModel):
 
     groups: dict[str, MaterialGroup] = Field(default_factory=dict)
     materials: dict[str, list[Material]] = Field(default_factory=dict)
+
+
+_REBUILD_NS = {"Material": Material, "GroupResult": GroupResult}
+SectionOverview.model_rebuild(_types_namespace=_REBUILD_NS)
+JourneyRecordingDetail.model_rebuild(_types_namespace=_REBUILD_NS)
+JourneySlideEntry.model_rebuild(_types_namespace=_REBUILD_NS)
+JourneyItemMaterialsResponse.model_rebuild(_types_namespace=_REBUILD_NS)
+TodoWithMaterials.model_rebuild(_types_namespace=_REBUILD_NS)

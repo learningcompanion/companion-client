@@ -66,6 +66,7 @@ class DocumentFileElement(BaseModel):
     filename: str | None = None
     content_type: str | None = None
     document_url: DocumentUrl
+    text: str | None = None
 
 
 class GPTHumanImageMessage(GPTBaseMessage):
