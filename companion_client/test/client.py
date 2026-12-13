@@ -240,3 +240,8 @@ async def test_public_catalog_batch2_endpoints(client: CompanionClient):
     assert len(materials) > 0
     by_qid = await client.get_material_by_qid(materials[0].qid)
     assert by_qid.qid == materials[0].qid
+
+    chunks = await client.admin.get_chunks(COURSE, SEMESTER, materials[0].qid)
+    assert isinstance(chunks, list)
+    mstats = await client.admin.get_material_stats(COURSE, SEMESTER, materials[0].qid)
+    assert mstats.material.qid == materials[0].qid

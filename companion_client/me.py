@@ -24,10 +24,12 @@ from companion_client.model.me import (
     MyPresentationBooking,
     OpenPresentationSlot,
     PresentationSlotRequest,
-    TaughtCourseOption,
     UpdateGroupRequest,
     WpfAssignmentRequest,
 )
+from companion_client.teaching import TeachingClient
+
+__all__ = ["MeClient", "TeachingClient"]
 
 if TYPE_CHECKING:
     from companion_client.client import CompanionClient
@@ -566,26 +568,3 @@ class MeClient:
     @validate_call
     async def delete_chat_thread(self, thread_id: str) -> None:
         await self._parent._delete(f"/me/chat/threads/{thread_id}")
-
-
-class TeachingClient:
-    """Client for `/v1/teaching/*` legacy-course & course-list endpoints (bearer token required)."""
-
-    def __init__(self, parent: CompanionClient):
-        self._parent = parent
-
-    @validate_call
-    async def get_courses(
-        self, *, semester: str | None = None
-    ) -> Sequence[TaughtCourseOption]:
-        return await self._parent._get_model_list(
-            "/teaching/courses",
-            TaughtCourseOption,
-            params={"semester": semester},
-        )
-
-    @validate_call
-    async def confirm_legacy_cooperation(self, course: str, semester: str) -> None:
-        await self._parent._post_no_content(
-            f"/teaching/legacy-courses/{course}/{semester}/cooperation"
-        )
