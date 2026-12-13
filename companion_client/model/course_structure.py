@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, Field
 
+from companion_client.model.enum import MaterialType, SlotType
 from companion_client.model.schema import GPTFunction, Question, SlotTypeDescription
 
 if TYPE_CHECKING:
@@ -16,6 +17,12 @@ __all__ = [
     "CourseTopic",
     "Section",
     "CourseInstanceSlot",
+    "CreateSlotRequest",
+    "PatchSlotRequest",
+    "CreateCourseInstanceSlotMaterialRequest",
+    "CreateRecordingMaterialRequest",
+    "AddStudentToCourseRequest",
+    "AddStudentToCourseResult",
     "GPTFunction",
     "TeacherInfo",
     "ContactInfo",
@@ -426,6 +433,64 @@ class TodoWithMaterials(BaseModel):
     journey_item_id: int | None = None
     topic: CourseTopic | None = None
     materials: list[Material] = Field(default_factory=list)
+
+
+class CreateSlotRequest(BaseModel):
+    start: str
+    title: str
+    slot_type: SlotType | str
+    end: str | None = None
+    description: str | None = None
+    place: Literal["online", "hybrid", "in-person"] | None = "online"
+    groups: list[str] | None = None
+    topics: list[str] | None = None
+
+
+class PatchSlotRequest(BaseModel):
+    start: str | None = None
+    end: str | None = None
+    title: str | None = None
+    slot_type: SlotType | str | None = None
+    description: str | None = None
+    place: Literal["online", "hybrid", "in-person"] | None = None
+    groups: list[str] | None = None
+    topics: list[str] | None = None
+
+
+class CreateCourseInstanceSlotMaterialRequest(BaseModel):
+    slot_id: int
+    url: str
+    material_type: MaterialType | str = MaterialType.SLIDES
+    title: str | None = None
+    additional_data: dict[str, Any] | None = None
+
+
+class CreateRecordingMaterialRequest(BaseModel):
+    slot_id: int
+    url: str
+    transcript_url: str | None = None
+    additional_data: dict[str, Any] | None = None
+    chapter_count: int | None = None
+    title: str | None = None
+
+
+class AddStudentToCourseRequest(BaseModel):
+    iz: str
+    first_name: str | None = None
+    last_name: str | None = None
+    email_primary: str | None = None
+    email_secondary: str | None = None
+    matriculation_number: str | None = None
+    study_programme: str | None = None
+
+
+class AddStudentToCourseResult(BaseModel):
+    iz: str
+    course: str
+    semester: str
+    legacy: bool
+    created: bool
+    added: bool
 
 
 Question.model_rebuild(_types_namespace={"CourseTopic": CourseTopic})

@@ -7,7 +7,15 @@ import pytest
 
 from companion_client.chat_client import CompanionChatClient
 from companion_client.client import CompanionClient
-from companion_client.model.course_structure import CourseInstance
+from companion_client.model.admin import UsageSums
+from companion_client.model.course_structure import (
+    AddStudentToCourseRequest,
+    CourseInstance,
+    CreateCourseInstanceSlotMaterialRequest,
+    CreateRecordingMaterialRequest,
+    CreateSlotRequest,
+    PatchSlotRequest,
+)
 from companion_client.model.curriculum import (
     CurriculumCourse,
     CurriculumCourseOffering,
@@ -33,6 +41,13 @@ from companion_client.model.me import (
 from companion_client.model.query import MaterialQuery, SimpleMaterialQuery, SlotQuery
 from companion_client.model.raumzeit import LegacyRoomTypeCategory
 from companion_client.model.schema import MaterialTypeDescription
+from companion_client.model.self_service import (
+    DeadlineAccomplishmentFeedback,
+    ExamDate,
+    ExamStatus,
+    Student,
+    StudentGroup,
+)
 from companion_client.model.tasks import (
     DateItemKind,
     GroupTodoCreate,
@@ -47,6 +62,11 @@ from companion_client.model.tasks import (
     UserSlotUpdate,
     UserTodoCreate,
     UserTodoUpdate,
+)
+from companion_client.model.teaching import (
+    ExamResult,
+    GradeEntry,
+    GroupGradeEntry,
 )
 
 BASE_URL = "https://companion.example/v1"
@@ -1287,3 +1307,371 @@ async def test_gpt_http_client_endpoints():
         ("POST", "/gpt/v1/upload"),
         ("POST", "/gpt/v1/MOD/topic-suggestions"),
     ]
+
+
+# -- Batch 4: Enrollment & slot/material ingestion -------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_enrollment_and_slot_material_ingestion_endpoints():
+    seen: list[tuple[str, str, Any]] = []
+    sample_slot = {
+        "id": 12,
+        "course": "MOD",
+        "semester": "2025-WS",
+        "slot_type": {
+            "id": "lecture",
+            "title_short_de": "V",
+            "title_short_en": "L",
+            "title_long_de": "Vorlesung",
+            "title_long_en": "Lecture",
+        },
+    }
+    sample_mat = {
+        "id": 77,
+        "qid": "cis:77",
+        "material_type": {
+            "id": 1,
+            "material_type": "slides",
+            "material_long_de": "Folien",
+            "material_long_en": "Slides",
+        },
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode()) if request.content else None
+        seen.append((request.method, request.url.path, body))
+        p = request.url.path
+        if request.method == "DELETE":
+            return httpx.Response(204)
+        if p == "/v1/courses/IIBB101/2025-WS/students":
+            return httpx.Response(
+                200,
+                json={
+                    "iz": "ab1234",
+                    "course": "IIBB101",
+                    "semester": "2025-WS",
+                    "legacy": True,
+                    "created": False,
+                    "added": True,
+                },
+            )
+        if "/materials" in p:
+            return httpx.Response(200, json=sample_mat)
+        return httpx.Response(200, json=sample_slot)
+
+    client = _mock_client(handler, token="jwt")
+    try:
+        enrolled = await client.add_student_to_course(
+            "IIBB101", "2025-WS", AddStudentToCourseRequest(iz="ab1234", first_name="Ada")
+        )
+        assert enrolled.legacy is True
+        assert enrolled.added is True
+
+        create_req = CreateSlotRequest(start="2025-10-10T09:45:00Z", title="Intro", slot_type=SlotType.LECTURE)
+        patch_req = PatchSlotRequest(title="Intro updated")
+        mat_req = CreateCourseInstanceSlotMaterialRequest(slot_id=12, url="slides.pdf")
+        rec_req = CreateRecordingMaterialRequest(slot_id=12, url="video.mp4", chapter_count=4)
+
+        await client.create_slot("MOD", create_req)
+        await client.create_slot("MOD", create_req, semester="2025-WS")
+        await client.update_slot("MOD", 12, patch_req)
+        await client.update_slot("MOD", 12, patch_req, semester="2025-WS")
+        await client.delete_slot("MOD", 12)
+        await client.delete_slot("MOD", 12, semester="2025-WS")
+        await client.add_slot_material("MOD", mat_req)
+        await client.add_slot_material("MOD", mat_req, semester="2025-WS")
+        await client.add_slot_recording("MOD", rec_req)
+        await client.add_slot_recording("MOD", rec_req, semester="2025-WS")
+    finally:
+        await client.client.aclose()
+
+    assert [s[:2] for s in seen] == [
+        ("POST", "/v1/courses/IIBB101/2025-WS/students"),
+        ("POST", "/v1/slots/MOD"),
+        ("POST", "/v1/slots/MOD/2025-WS"),
+        ("PATCH", "/v1/slots/MOD/12"),
+        ("PATCH", "/v1/slots/MOD/2025-WS/12"),
+        ("DELETE", "/v1/slots/MOD/12"),
+        ("DELETE", "/v1/slots/MOD/2025-WS/12"),
+        ("POST", "/v1/slots/MOD/materials"),
+        ("POST", "/v1/slots/MOD/2025-WS/materials"),
+        ("POST", "/v1/slots/MOD/materials/recording"),
+        ("POST", "/v1/slots/MOD/2025-WS/materials/recording"),
+    ]
+
+
+# -- Batch 4: AdminClient (5 endpoints) ------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_admin_client_all_endpoints():
+    seen: list[tuple[str, str, dict[str, str]]] = []
+    sample_mat = {
+        "id": 1,
+        "qid": "ci:1",
+        "material_type": {
+            "id": 1,
+            "material_type": "slides",
+            "material_long_de": "Folien",
+            "material_long_en": "Slides",
+        },
+    }
+    sample_chunk = {"id": "c1", "course": "MOD", "content": "chunk"}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.method, request.url.path, dict(request.url.params)))
+        p = request.url.path
+        if p == "/v1/admin/chunks/MOD/2025-WS/ci:1":
+            return httpx.Response(200, json=[sample_chunk])
+        if p == "/v1/admin/materialstats/MOD/2025-WS/ci:1":
+            return httpx.Response(
+                200,
+                json={
+                    "material": sample_mat,
+                    "chunks": [sample_chunk],
+                    "stats": {"visitors": 12, "pageviews": 40},
+                    "log_entries": [
+                        {
+                            "_id": 5,
+                            "thread_id": "t1",
+                            "course": "MOD",
+                            "query": "q",
+                            "documents": [sample_chunk],
+                            "response": "r",
+                            "context": "ctx",
+                        }
+                    ],
+                },
+            )
+        if p == "/v1/admin/stats/MOD/2025-WS":
+            return httpx.Response(
+                200, json=[{"ci:1": {"visitors": 12, "pageviews": 40}}, [sample_mat]]
+            )
+        if p == "/v1/admin/llm-usage":
+            return httpx.Response(
+                200,
+                json={
+                    "total": {"requests": 3, "total_tokens": 1200, "cost": 0.05},
+                    "by_agent": [{"key": "chat", "sums": {"requests": 3, "total_tokens": 1200}}],
+                },
+            )
+        if p == "/v1/admin/import-raumzeit/MOD/2025-WS":
+            return httpx.Response(200, json={"created": 10, "skipped": 2, "errors": []})
+        raise AssertionError(f"Unexpected {request.method} {p}")
+
+    client = _mock_client(handler, token="jwt")
+    try:
+        chunks = await client.admin.get_chunks("MOD", "2025-WS", "ci:1")
+        assert len(chunks) == 1
+        mstats = await client.admin.get_material_stats("MOD", "2025-WS", "ci:1")
+        assert mstats.log_entries[0].id == 5
+        cstats = await client.admin.get_course_stats("MOD", "2025-WS")
+        assert cstats.metrics["ci:1"].pageviews == 40
+        assert cstats.materials[0].qid == "ci:1"
+        usage = await client.admin.get_llm_usage(course="MOD", semester="2025-WS")
+        assert isinstance(usage["total"], UsageSums)
+        assert usage["total"].requests == 3
+        assert isinstance(usage["by_agent"], list)
+        imp = await client.admin.import_raumzeit("MOD", "2025-WS")
+        assert imp.created == 10
+    finally:
+        await client.client.aclose()
+
+    assert len(seen) == 5
+    assert seen[3][2] == {"course": "MOD", "semester": "2025-WS"}
+
+
+# -- Batch 4: TeachingClient (22 new endpoints) ----------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_teaching_client_batch4_endpoints():
+    seen: list[tuple[str, str, dict[str, str], Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode()) if request.content else None
+        seen.append((request.method, request.url.path, dict(request.url.params), body))
+        p = request.url.path
+        if p.endswith("/grade") or p.endswith("/result"):
+            return httpx.Response(204)
+        if p == "/v1/teaching/courses/MOD/2025-WS/students":
+            return httpx.Response(
+                200,
+                json=[{"iz": "ab1234", "first_name": "Ada", "last_name": "Lovelace", "grade": {"value": 1.3}}],
+            )
+        if p == "/v1/teaching/courses/MOD/2025-WS/students/ab1234":
+            return httpx.Response(
+                200,
+                json={
+                    "iz": "ab1234",
+                    "first_name": "Ada",
+                    "last_name": "Lovelace",
+                    "grade": {"value": 1.3},
+                    "group": {"uuid": "g1", "title": "Team A"},
+                },
+            )
+        if p == "/v1/teaching/courses/MOD/2025-WS/groups":
+            return httpx.Response(200, json=[{"uuid": "g1", "title": "Team A", "open_reviews": 1}])
+        if p == "/v1/teaching/courses/MOD/2025-WS/exam-dates/42":
+            return httpx.Response(200, json={"id": 42, "date_time": "2026-02-01T10:00:00Z", "grade": 1.7})
+        if p == "/v1/teaching/theses" and request.method == "POST":
+            return httpx.Response(201, json={"id": 9})
+        return httpx.Response(200, json={"ok": True})
+
+    client = _mock_client(handler, token="jwt")
+    try:
+        rows = await client.teaching.get_students("MOD", "2025-WS")
+        assert rows[0].grade.value == 1.3
+        st = await client.teaching.get_student("MOD", "2025-WS", "ab1234")
+        assert st.group is not None and st.group.uuid == "g1"
+        await client.teaching.set_student_grade(
+            "MOD", "2025-WS", "ab1234", GradeEntry(grade=1.3, status="graded", feedback="Great")
+        )
+        groups = await client.teaching.get_groups("MOD", "2025-WS")
+        assert groups[0].open_reviews == 1
+        await client.teaching.set_group_grade(
+            "MOD", "2025-WS", "g1", GroupGradeEntry(grade=1.7, status="graded")
+        )
+        ed = await client.teaching.get_exam_date("MOD", "2025-WS", 42)
+        assert ed.id == 42
+        await client.teaching.set_exam_result("MOD", "2025-WS", 42, ExamResult(grade=1.7, feedback="Good"))
+
+        await client.teaching.search_students("Ada")
+        await client.teaching.search_teachers("Schmidt")
+
+        await client.teaching.get_internships(scope="all", to_review_only=True, query="Ada")
+        await client.teaching.get_internship(10)
+        await client.teaching.accept_internship_document(10, "contract")
+        await client.teaching.reject_internship_document(10, "report", "Missing signature")
+        await client.teaching.set_internship_fast_track_deadline(10, "2026-03-01")
+        await client.teaching.set_internship_note(10, "instructor_notes", "Looks good")
+        await client.teaching.set_internship_workflow_status(10, "accepted")
+
+        await client.teaching.get_theses(status="registered", role="first")
+        await client.teaching.create_thesis("ab1234", "INFB", "2026-03-01", title="AI Study")
+        await client.teaching.get_thesis(9)
+        await client.teaching.update_thesis(9, grade="1.0", confidential=False)
+        await client.teaching.set_thesis_checklist_item(9, "expose", True)
+        await client.teaching.set_thesis_status(9, "submitted")
+    finally:
+        await client.client.aclose()
+
+    assert len(seen) == 22
+    assert seen[9][2] == {"scope": "all", "to_review_only": "true", "query": "Ada"}
+
+
+# -- Batch 4: SelfServiceClient (all 34 methods / 36 routes) ---------------------------
+
+
+@pytest.mark.asyncio
+async def test_self_service_client_all_endpoints():
+    seen: list[tuple[str, str, dict[str, str]]] = []
+    student_json = {
+        "iz_id": "ab1234",
+        "firstname": "Ada",
+        "lastname": "Lovelace",
+        "full_name": "Ada Lovelace",
+    }
+    group_json = {"id": 1, "group_uuid": "g1", "title": "Team A", "students": [student_json]}
+    acc_json = {
+        "id": 5,
+        "deadline": {"id": "d1", "semantic_id": "dl-1", "title": "Milestone 1", "title_short": "M1"},
+        "status": "submitted",
+    }
+    exam_json = {"id": 8, "date_time": "2026-02-10T10:00:00Z", "status": "booked"}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.method, request.url.path, dict(request.url.params)))
+        m, p = request.method, request.url.path
+        if p == "/v1/all/students":
+            return httpx.Response(200, json=[student_json] if m == "GET" else {"ok": True})
+        if p == "/v1/all/students/search":
+            return httpx.Response(200, json=[student_json])
+        if p == "/v1/all/students/ab1234":
+            return httpx.Response(200, json=student_json if m == "GET" else {"deleted": True})
+        if p == "/v1/students/MOD/2025-WS":
+            return httpx.Response(200, json=[student_json] if m == "GET" else True)
+        if p == "/v1/students/MOD/2025-WS/ab1234":
+            return httpx.Response(200, json=student_json if m == "GET" else {"ok": True})
+        if "/deadline-accomplishments" in p:
+            if p.endswith("/deadline-accomplishments") or p.endswith("/open"):
+                return httpx.Response(200, json=[acc_json])
+            return httpx.Response(200, json=acc_json)
+        if p.endswith("/exam-date"):
+            return httpx.Response(200, json=exam_json)
+        if p == "/v1/groups/MOD/2025-WS":
+            return httpx.Response(200, json=[group_json] if m == "GET" else group_json)
+        if p == "/v1/groups/MOD/2025-WS/search":
+            return httpx.Response(200, json=[group_json])
+        if p.startswith("/v1/groups/MOD/2025-WS/"):
+            return httpx.Response(200, json=group_json)
+        if p == "/v1/self-service/MOD/2025-WS/groups":
+            return httpx.Response(200, json=[group_json])
+        if p == "/v1/self-service/MOD/2025-WS/groups/g1":
+            return httpx.Response(200, json=group_json)
+        if p == "/v1/self-service/MOD/2025-WS/students":
+            return httpx.Response(200, json=[student_json])
+        if p == "/v1/self-service/MOD/2025-WS/students/ab1234":
+            return httpx.Response(200, json={**student_json, "group": group_json})
+        raise AssertionError(f"Unexpected {m} {p}")
+
+    st = Student(iz_id="ab1234", firstname="Ada", lastname="Lovelace")
+    grp = StudentGroup(group_uuid="g1", title="Team A")
+    fb = DeadlineAccomplishmentFeedback(feedback="Well done", progress_evaluation="excellent")
+    ed = ExamDate(date_time="2026-02-10T10:00:00Z", status=ExamStatus.BOOKED)
+
+    client = _mock_client(handler, token="jwt")
+    try:
+        # Global students (6)
+        assert len(await client.self_service.get_all_students()) == 1
+        await client.self_service.create_student(st)
+        await client.self_service.update_student(st)
+        assert len(await client.self_service.search_all_students("Ada")) == 1
+        assert (await client.self_service.get_student_by_iz("ab1234")).iz_id == "ab1234"
+        await client.self_service.delete_student_by_iz("ab1234")
+
+        # Course students (11)
+        assert len(await client.self_service.get_course_students("MOD", "2025-WS")) == 1
+        assert await client.self_service.add_course_student("MOD", "2025-WS", st) is True
+        await client.self_service.get_course_student("MOD", "2025-WS", "ab1234")
+        await client.self_service.put_course_student("MOD", "2025-WS", "ab1234", st)
+        await client.self_service.patch_course_student("MOD", "2025-WS", "ab1234", st)
+        await client.self_service.remove_course_student("MOD", "2025-WS", "ab1234")
+        await client.self_service.get_student_deadline_accomplishments("MOD", "2025-WS", "ab1234")
+        await client.self_service.submit_student_deadline_accomplishment(
+            "MOD", "2025-WS", "ab1234", "d1", upload_url="https://example.org/u"
+        )
+        await client.self_service.give_student_deadline_feedback("MOD", "2025-WS", "ab1234", "d1", fb)
+        assert (await client.self_service.get_student_exam_date("MOD", "2025-WS", "ab1234")).status == ExamStatus.BOOKED
+        await client.self_service.set_student_exam_date("MOD", "2025-WS", "ab1234", ed)
+
+        # Course groups (12)
+        await client.self_service.get_groups("MOD", "2025-WS")
+        await client.self_service.create_group("MOD", "2025-WS", grp)
+        await client.self_service.search_groups("MOD", "2025-WS", "Team")
+        await client.self_service.get_group("MOD", "2025-WS", "g1")
+        await client.self_service.update_group("MOD", "2025-WS", "g1", grp)
+        await client.self_service.add_student_to_group("MOD", "2025-WS", "g1", "ab1234")
+        await client.self_service.remove_student_from_group("MOD", "2025-WS", "g1", "ab1234")
+        await client.self_service.add_group_achievement("MOD", "2025-WS", "g1", "ach1")
+        await client.self_service.remove_group_achievement("MOD", "2025-WS", "g1", "ach1")
+        await client.self_service.get_group_deadline_accomplishments("MOD", "2025-WS", "g1")
+        await client.self_service.submit_group_deadline_accomplishment(
+            "MOD", "2025-WS", "g1", "d1", upload_url="https://example.org/g"
+        )
+        await client.self_service.give_group_deadline_feedback("MOD", "2025-WS", "g1", "d1", fb)
+
+        # Self-service views (4) + open deadline accomplishments (1)
+        await client.self_service.get_self_service_groups("MOD", "2025-WS")
+        await client.self_service.get_self_service_group("MOD", "2025-WS", "g1")
+        await client.self_service.find_self_service_students("MOD", "2025-WS", "Ada", "Lovelace")
+        swg = await client.self_service.get_self_service_student("MOD", "2025-WS", "ab1234")
+        assert swg.group.group_uuid == "g1"
+        await client.self_service.get_open_deadline_accomplishments("MOD", "2025-WS")
+    finally:
+        await client.client.aclose()
+
+    assert len(seen) == 34
+    assert ("PUT", "/v1/groups/MOD/2025-WS/groups/g1/achievement", {"achievement": "ach1"}) in seen
+    assert ("DELETE", "/v1/groups/MOD/2025-WS/g1/achievement", {"achievement": "ach1"}) in seen

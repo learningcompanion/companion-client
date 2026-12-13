@@ -10,22 +10,29 @@ from pydantic import (
     validate_call,
 )
 
+from companion_client.admin import AdminClient
 from companion_client.chat_client import GptClient
 from companion_client.curriculum import CurriculumClient
-from companion_client.me import MeClient, TeachingClient
+from companion_client.me import MeClient
 from companion_client.model.base import (
     CourseType,
     OptionalMultiMaterialType,
     SemesterType,
 )
 from companion_client.model.course_structure import (
+    AddStudentToCourseRequest,
+    AddStudentToCourseResult,
     CourseDescription,
     CourseInstance,
     CourseInstanceSlot,
     CourseTopic,
+    CreateCourseInstanceSlotMaterialRequest,
+    CreateRecordingMaterialRequest,
+    CreateSlotRequest,
     Deadline,
     JourneyItemApiNode,
     JourneyItemMaterialsResponse,
+    PatchSlotRequest,
     Section,
     SectionOverview,
     TodoWithMaterials,
@@ -47,8 +54,10 @@ from companion_client.model.schema import (
 )
 from companion_client.model.similarity_search import DocumentChunk
 from companion_client.raumzeit import RaumzeitClient
+from companion_client.self_service import SelfServiceClient
 from companion_client.study_info import StudyInfoClient
 from companion_client.tasks import TasksClient
+from companion_client.teaching import TeachingClient
 
 type PARAMS = dict[str, str | int | bool | Sequence[str | int] | None]
 
@@ -186,6 +195,8 @@ class CompanionClient:
         self._teaching = TeachingClient(self)
         self._tasks = TasksClient(self)
         self._gpt = GptClient(self)
+        self._admin = AdminClient(self)
+        self._self_service = SelfServiceClient(self)
 
     @property
     def curriculum(self) -> CurriculumClient:
@@ -214,6 +225,14 @@ class CompanionClient:
     @property
     def gpt(self) -> GptClient:
         return self._gpt
+
+    @property
+    def admin(self) -> AdminClient:
+        return self._admin
+
+    @property
+    def self_service(self) -> SelfServiceClient:
+        return self._self_service
 
     async def _get(self, path: str, params: PARAMS | None = None) -> str:
         r = await self.client.get(path, params=_clean_params(params))
@@ -269,6 +288,25 @@ class CompanionClient:
     ) -> Any:
         r = await self.client.put(path, json=body, params=_clean_params(params))
         r.raise_for_status()
+        return r.json()
+
+    async def _patch_json(
+        self,
+        path: str,
+        body: dict[str, Any] | None = None,
+        params: PARAMS | None = None,
+    ) -> Any:
+        r = await self.client.patch(path, json=body, params=_clean_params(params))
+        r.raise_for_status()
+        return r.json()
+
+    async def _delete_json(
+        self, path: str, params: PARAMS | None = None
+    ) -> Any:
+        r = await self.client.delete(path, params=_clean_params(params))
+        r.raise_for_status()
+        if not r.content:
+            return None
         return r.json()
 
     async def _post_model(
@@ -772,4 +810,108 @@ class CompanionClient:
     ) -> Sequence[TodoWithMaterials]:
         return await self._get_model_list(
             f"/todos/journey-item/{journey_item_id}", TodoWithMaterials
+        )
+
+    # -- Enrollment & slot/material ingestion (auth required) --------------------------
+
+    @validate_call
+    async def add_student_to_course(
+        self,
+        course: CourseType,
+        semester: SemesterType,
+        student: AddStudentToCourseRequest,
+    ) -> AddStudentToCourseResult:
+        """Enroll a student in a Companion or legacy course instance."""
+        return await self._post_model(
+            f"/courses/{course}/{semester}/students",
+            AddStudentToCourseResult,
+            body=student.model_dump(mode="json", exclude_none=True),
+        )
+
+    @validate_call
+    async def create_slot(
+        self,
+        course: CourseType,
+        slot: CreateSlotRequest,
+        *,
+        semester: SemesterType | None = None,
+    ) -> CourseInstanceSlot:
+        path = f"/slots/{course}/{semester}" if semester is not None else f"/slots/{course}"
+        return await self._post_model(
+            path,
+            CourseInstanceSlot,
+            body=slot.model_dump(mode="json", exclude_none=True),
+        )
+
+    @validate_call
+    async def update_slot(
+        self,
+        course: CourseType,
+        slot_id: int,
+        patch: PatchSlotRequest,
+        *,
+        semester: SemesterType | None = None,
+    ) -> CourseInstanceSlot:
+        path = (
+            f"/slots/{course}/{semester}/{slot_id}"
+            if semester is not None
+            else f"/slots/{course}/{slot_id}"
+        )
+        return await self._patch_model(
+            path,
+            CourseInstanceSlot,
+            body=patch.model_dump(mode="json", exclude_none=True),
+        )
+
+    @validate_call
+    async def delete_slot(
+        self,
+        course: CourseType,
+        slot_id: int,
+        *,
+        semester: SemesterType | None = None,
+    ) -> None:
+        path = (
+            f"/slots/{course}/{semester}/{slot_id}"
+            if semester is not None
+            else f"/slots/{course}/{slot_id}"
+        )
+        await self._delete(path)
+
+    @validate_call
+    async def add_slot_material(
+        self,
+        course: CourseType,
+        material: CreateCourseInstanceSlotMaterialRequest,
+        *,
+        semester: SemesterType | None = None,
+    ) -> Material:
+        path = (
+            f"/slots/{course}/{semester}/materials"
+            if semester is not None
+            else f"/slots/{course}/materials"
+        )
+        return await self._post_model(
+            path,
+            Material,
+            body=material.model_dump(mode="json", exclude_none=True),
+        )
+
+    @validate_call
+    async def add_slot_recording(
+        self,
+        course: CourseType,
+        recording: CreateRecordingMaterialRequest,
+        *,
+        semester: SemesterType | None = None,
+    ) -> Material:
+        path = (
+            f"/slots/{course}/{semester}/materials/recording"
+            if semester is not None
+            else f"/slots/{course}/materials/recording"
+        )
+        return await self._post_model(
+            path,
+            Material,
+            body=recording.model_dump(mode="json", exclude_none=True),
         )

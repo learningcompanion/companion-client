@@ -32,7 +32,7 @@ mod = await client.get_course_instance(
 print(mod.semester)
 ```
 
-## Sub-clients (`curriculum`, `study_info`, `raumzeit`, `me`, `tasks`, `teaching`, `gpt`)
+## Sub-clients (`curriculum`, `study_info`, `raumzeit`, `me`, `tasks`, `teaching`, `self_service`, `admin`, `gpt`)
 
 Domain-specific APIs are exposed as sub-clients sharing the same `httpx.AsyncClient`
 and bearer token:
@@ -55,4 +55,7 @@ async for event in authed.me.stream_chat("Summarize the last lecture"):
 user_slots = await authed.tasks.get_user_slots("IIBB101", "2025-WS")
 gpt_reply = await authed.gpt.chat("MOD", "Explain ER cardinality")
 taught = await authed.teaching.get_courses(semester="2025-WS")
+students = await authed.teaching.get_students("MOD", "2025-WS")
+groups = await authed.self_service.get_groups("MOD", "2025-WS")
+usage = await authed.admin.get_llm_usage(course="MOD", semester="2025-WS")
 ```
