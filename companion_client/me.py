@@ -1,10 +1,18 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+import json
+from collections.abc import AsyncIterator, Sequence
 from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import validate_call
 
+from companion_client.model.chat import (
+    ChatAnswer,
+    ChatRequest,
+    ChatStreamEvent,
+    ThreadHistory,
+    ThreadSummary,
+)
 from companion_client.model.me import (
     CreateGroupRequest,
     GroupMeeting,
@@ -465,6 +473,99 @@ class MeClient:
         await self._parent._delete(
             f"/me/courses/{course}/{semester}/group/presentation-slot"
         )
+
+    # -- FlexiLearn assistant chat (HTTP & SSE) ----------------------------------------
+
+    @validate_call
+    async def chat(
+        self,
+        message: str,
+        *,
+        conversation_id: str | None = None,
+        thread_id: str | None = None,
+    ) -> ChatAnswer:
+        payload = ChatRequest(
+            message=message,
+            conversation_id=conversation_id,
+            thread_id=thread_id,
+        )
+        return await self._parent._post_model(
+            "/me/chat",
+            ChatAnswer,
+            body=payload.model_dump(mode="json", exclude_none=True),
+        )
+
+    async def stream_chat(
+        self,
+        message: str,
+        *,
+        conversation_id: str | None = None,
+        thread_id: str | None = None,
+    ) -> AsyncIterator[ChatStreamEvent]:
+        """Stream server-sent events from ``POST /v1/me/chat/stream``."""
+        payload = ChatRequest(
+            message=message,
+            conversation_id=conversation_id,
+            thread_id=thread_id,
+        )
+        async with self._parent.client.stream(
+            "POST",
+            "/me/chat/stream",
+            json=payload.model_dump(mode="json", exclude_none=True),
+            headers={"Accept": "text/event-stream"},
+        ) as response:
+            response.raise_for_status()
+            event_name = "message"
+            data_lines: list[str] = []
+
+            async for line in response.aiter_lines():
+                if line == "":
+                    if data_lines:
+                        raw = "\n".join(data_lines)
+                        try:
+                            parsed: Any = json.loads(raw)
+                        except json.JSONDecodeError:
+                            parsed = raw
+                        yield ChatStreamEvent(event=event_name, data=parsed, raw=raw)
+                        event_name = "message"
+                        data_lines = []
+                    continue
+                if line.startswith(":"):
+                    continue
+                if line.startswith("event:"):
+                    event_name = line[6:].strip() or "message"
+                elif line.startswith("data:"):
+                    data_lines.append(line[5:].lstrip(" "))
+
+            if data_lines:
+                raw = "\n".join(data_lines)
+                try:
+                    parsed = json.loads(raw)
+                except json.JSONDecodeError:
+                    parsed = raw
+                yield ChatStreamEvent(event=event_name, data=parsed, raw=raw)
+
+    @validate_call
+    async def get_chat_threads(self, *, limit: int = 50) -> Sequence[ThreadSummary]:
+        return await self._parent._get_model_list(
+            "/me/chat/threads",
+            ThreadSummary,
+            params={"limit": limit},
+        )
+
+    @validate_call
+    async def get_chat_thread(
+        self, thread_id: str, *, limit: int = 200
+    ) -> ThreadHistory:
+        return await self._parent._get_model(
+            f"/me/chat/threads/{thread_id}",
+            ThreadHistory,
+            params={"limit": limit},
+        )
+
+    @validate_call
+    async def delete_chat_thread(self, thread_id: str) -> None:
+        await self._parent._delete(f"/me/chat/threads/{thread_id}")
 
 
 class TeachingClient:

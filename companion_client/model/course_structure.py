@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, Field
 
 from companion_client.model.schema import GPTFunction, Question, SlotTypeDescription
+
+if TYPE_CHECKING:
+    from companion_client.model.group import GroupResult
+    from companion_client.model.material import Material
 
 # Re-export for callers that imported GPTFunction from this module.
 __all__ = [
@@ -22,6 +26,15 @@ __all__ = [
     "CourseBotConfig",
     "CourseDescription",
     "CourseInstance",
+    "Deadline",
+    "SectionOverview",
+    "TopicSlotDeadlineInterval",
+    "JourneyItemApiNode",
+    "RecordingChapter",
+    "JourneyRecordingDetail",
+    "JourneySlideEntry",
+    "JourneyItemMaterialsResponse",
+    "TodoWithMaterials",
 ]
 
 
@@ -336,6 +349,83 @@ class CourseInstance(BaseModel):
     exam_topic: CourseTopic | None = None
     exam_prep_topic: CourseTopic | None = None
     deadline_workflow_type: Literal["portfolio", "simple"] = "simple"
+
+
+class Deadline(BaseModel):
+    id: str
+    semantic_id: str
+    date: str | None = None
+    exam_relative_days: int | None = None
+    title: str
+    title_short: str
+    description: str | None = ""
+    topic: CourseTopic | None = None
+    exam_period_begin: str | None = None
+    relevant_topics: list[CourseTopic] | None = None
+    deadline_workflow_type: Literal["portfolio", "simple"] | None = None
+    accomplishment_target: Literal["student", "group"] | None = None
+
+
+class SectionOverview(BaseModel):
+    title: str
+    intro: str | None = None
+    materials: list[GroupResult] = Field(default_factory=list)
+    topics: list[CourseTopic] = Field(default_factory=list)
+
+
+class TopicSlotDeadlineInterval(BaseModel):
+    start_date: str | None = None
+    end_date: str | None = None
+
+
+class JourneyItemApiNode(BaseModel):
+    id: int
+    sort: int | None = None
+    title: str
+    learninggoal: str | None = None
+    learninggoal_long: str | None = None
+    automatic: bool = True
+    is_organizational: bool = False
+    topic: CourseTopic | None = None
+    parent_id: int | None = None
+    difficulty: Literal["low", "medium", "high"] | None = None
+    interval: TopicSlotDeadlineInterval | None = None
+    children: list[JourneyItemApiNode] = Field(default_factory=list)
+
+
+class RecordingChapter(BaseModel):
+    start: str
+    title: str
+    preview_url: str | None = None
+
+
+class JourneyRecordingDetail(BaseModel):
+    material: Material
+    chapters: list[RecordingChapter] | None = None
+
+
+class JourneySlideEntry(BaseModel):
+    material: Material
+    display_title: str
+
+
+class JourneyItemMaterialsResponse(BaseModel):
+    slides: list[JourneySlideEntry] = Field(default_factory=list)
+    summaries: list[Material] = Field(default_factory=list)
+    recordings: list[JourneyRecordingDetail] = Field(default_factory=list)
+
+
+class TodoWithMaterials(BaseModel):
+    id: int
+    title: str
+    description: str | None = None
+    due: str | None = None
+    expired_when_due: bool = False
+    course: str | None = None
+    semester: str | None = None
+    journey_item_id: int | None = None
+    topic: CourseTopic | None = None
+    materials: list[Material] = Field(default_factory=list)
 
 
 Question.model_rebuild(_types_namespace={"CourseTopic": CourseTopic})

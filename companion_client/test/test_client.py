@@ -5,6 +5,7 @@ import httpx
 import pendulum
 import pytest
 
+from companion_client.chat_client import CompanionChatClient
 from companion_client.client import CompanionClient
 from companion_client.model.course_structure import CourseInstance
 from companion_client.model.curriculum import (
@@ -32,6 +33,21 @@ from companion_client.model.me import (
 from companion_client.model.query import MaterialQuery, SimpleMaterialQuery, SlotQuery
 from companion_client.model.raumzeit import LegacyRoomTypeCategory
 from companion_client.model.schema import MaterialTypeDescription
+from companion_client.model.tasks import (
+    DateItemKind,
+    GroupTodoCreate,
+    GroupTodoUpdate,
+    TaskAssociationCreate,
+    TaskAttachmentCreate,
+    TaskCommentCreate,
+    TaskCommentUpdate,
+    UserDateCreate,
+    UserDateUpdate,
+    UserSlotCreate,
+    UserSlotUpdate,
+    UserTodoCreate,
+    UserTodoUpdate,
+)
 
 BASE_URL = "https://companion.example/v1"
 
@@ -813,3 +829,461 @@ async def test_me_group_meetings_and_presentation_slots():
         {"from": "2025-10-01", "to": "2025-12-31"},
     )
     assert len(seen) == 14
+
+
+# -- Batch 2: Public catalog, search, journey, todos, Q&A, prompt config ---------------
+
+
+@pytest.mark.asyncio
+async def test_public_catalog_search_journey_todos_and_qa():
+    seen: list[tuple[str, str, dict[str, str], Any]] = []
+    sample_material = {
+        "id": "external_7",
+        "qid": "ci:external_7",
+        "material_type": {
+            "id": 1,
+            "material_type": "slides",
+            "material_long_de": "Folien",
+            "material_long_en": "Slides",
+        },
+    }
+    sample_slot = {
+        "id": "external_3",
+        "course": "MOD",
+        "semester": "2025-WS",
+        "slot_type": {
+            "id": "lecture",
+            "title_short_de": "V",
+            "title_short_en": "L",
+            "title_long_de": "Vorlesung",
+            "title_long_en": "Lecture",
+        },
+    }
+    journey_node = {
+        "id": 10,
+        "title": "ER-Modellierung",
+        "difficulty": "medium",
+        "interval": {"start_date": "2025-10-01", "end_date": "2025-10-15"},
+        "children": [],
+    }
+    todo_payload = {"id": 5, "title": "Blatt 1", "materials": [sample_material]}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode()) if request.content else None
+        seen.append((request.method, request.url.path, dict(request.url.params), body))
+        p = request.url.path
+        if p == "/v1/material/ci:external_7":
+            return httpx.Response(200, json=sample_material)
+        if p == "/v1/materials" and request.method == "POST":
+            return httpx.Response(200, json=[sample_material])
+        if p == "/v1/slots" and request.method == "POST":
+            return httpx.Response(200, json=[sample_slot])
+        if p == "/v1/section/overview/MOD/2025-WS/1":
+            return httpx.Response(200, json={"title": "Intro", "materials": [], "topics": []})
+        if p.startswith("/v1/deadlines/"):
+            return httpx.Response(
+                200,
+                json=[{"id": "d1", "semantic_id": "dl-1", "title": "Abgabe 1", "title_short": "A1"}],
+            )
+        if p == "/v1/question/9":
+            return httpx.Response(200, json={"id": 9, "uri": "q:9", "question": "Was ist ER?"})
+        if p.startswith("/v1/questions/"):
+            return httpx.Response(200, json=[{"id": 9, "uri": "q:9", "question": "Was ist ER?"}])
+        if p == "/v1/itemkinds":
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "kind": "deadline",
+                        "title_short_de": "Frist",
+                        "title_short_en": "Deadline",
+                        "title_long_de": "Abgabefrist",
+                        "title_long_en": "Submission deadline",
+                    }
+                ],
+            )
+        if p == "/v1/journey/MOD/2025-WS":
+            return httpx.Response(200, json=[journey_node])
+        if p == "/v1/journey/MOD/2025-WS/item/10/materials":
+            return httpx.Response(
+                200,
+                json={
+                    "slides": [{"material": sample_material, "display_title": "Slides 1"}],
+                    "summaries": [sample_material],
+                    "recordings": [
+                        {
+                            "material": sample_material,
+                            "chapters": [{"start": "00:00", "title": "Intro"}],
+                        }
+                    ],
+                },
+            )
+        if p == "/v1/journey/MOD/2025-WS/topic/t1":
+            return httpx.Response(200, json=journey_node)
+        if p.startswith("/v1/todos/"):
+            return httpx.Response(200, json=[todo_payload])
+        if p.startswith("/v1/promptfragments"):
+            return httpx.Response(200, json={"fn1": {"id": "fn1", "content": "Be concise."}})
+        if p == "/v1/feedback-rules/bpmn":
+            return httpx.Response(200, json="Check gateway labels.")
+        raise AssertionError(f"Unexpected {request.method} {p}")
+
+    client = _mock_client(handler, token="jwt")
+    try:
+        m = await client.get_material_by_qid("ci:external_7")
+        assert m.qid == "ci:external_7"
+        found_m = await client.search_materials(
+            MaterialQuery(
+                course="MOD",
+                semester="2025-WS",
+                material_type=MaterialType.SLIDES,
+                slot_type=SlotType.LECTURE,
+                textual_query="ER",
+            )
+        )
+        assert len(found_m) == 1
+        found_s = await client.search_slots(
+            SlotQuery(course="MOD", semester="2025-WS", textual_query="ER", k=3)
+        )
+        assert len(found_s) == 1
+        sec = await client.get_section_overview("MOD", "2025-WS", 1, aggregate=False, lang="de")
+        assert sec.title == "Intro"
+        dls = await client.get_deadlines("MOD")
+        assert dls[0].semantic_id == "dl-1"
+        await client.get_deadlines("MOD", "2025-WS")
+        q = await client.get_question(9)
+        assert q.uri == "q:9"
+        await client.get_questions("MOD", only_published=True)
+        await client.get_questions(
+            "MOD", "2025-WS", semester_independent=False, textual_query="ER", limit=5
+        )
+        kinds = await client.get_item_kinds()
+        assert kinds[0].title_long("en") == "Submission deadline"
+        journey = await client.get_journey("MOD", "2025-WS", start_date="2025-10-01")
+        assert journey[0].id == 10
+        jmats = await client.get_journey_item_materials("MOD", "2025-WS", 10, lang="de")
+        assert jmats.slides[0].display_title == "Slides 1"
+        assert jmats.recordings[0].chapters is not None
+        jt = await client.get_journey_topic("MOD", "2025-WS", "t1")
+        assert jt.id == 10
+        todos = await client.get_todos("MOD", "2025-WS")
+        assert todos[0].materials[0].qid == "ci:external_7"
+        await client.get_todos_for_slot(3)
+        await client.get_todos_for_journey_item(10)
+        frags = await client.get_prompt_fragments()
+        assert frags["fn1"].content == "Be concise."
+        await client.get_prompt_fragments("fn1")
+        rules = await client.get_feedback_rules("bpmn")
+        assert rules == "Check gateway labels."
+    finally:
+        await client.client.aclose()
+
+    assert seen[1][3] == {
+        "course": "MOD",
+        "semester": "2025-WS",
+        "slot": "lecture",
+        "material": "slides",
+        "textual_query": "ER",
+    }
+    assert seen[2][3] == {
+        "course": "MOD",
+        "semester": "2025-WS",
+        "textual_query": "ER",
+        "k": 3,
+    }
+    assert seen[3][2] == {"aggregate": "false", "lang": "de"}
+    assert seen[8][2] == {
+        "semester_independent": "false",
+        "textual_query": "ER",
+        "limit": "5",
+    }
+
+
+# -- Batch 2: TasksClient (all 32 endpoints incl. legacy user-slots & user-dates) ------
+
+
+@pytest.mark.asyncio
+async def test_tasks_client_all_32_endpoints():
+    seen: list[tuple[str, str, dict[str, str]]] = []
+    ts = "2025-10-01T10:00:00Z"
+    annotation = {
+        "comments": [{"id": "c1", "text": "Note", "created_at": ts, "updated_at": ts}],
+        "associations": [{"id": "a1", "kind": "topic", "ref_id": "t1"}],
+        "attachments": [{"id": "f1", "filename": "notes.pdf", "url": "https://example.org/n.pdf"}],
+    }
+    user_todo = {
+        "id": 1,
+        "user_iz": "ab1234",
+        "course": "IIBB101",
+        "semester": "2025-WS",
+        "title": "Read Ch 1",
+        "created_at": ts,
+        "updated_at": ts,
+    }
+    group_todo = {
+        "id": 2,
+        "group_uuid": "g-1",
+        "course": "MOD",
+        "semester": "2025-WS",
+        "title": "Draft slides",
+        "created_by_iz": "ab1234",
+        "created_at": ts,
+        "updated_at": ts,
+    }
+    user_slot = {
+        "id": 3,
+        "user_iz": "ab1234",
+        "course": "IIBB101",
+        "semester": "2025-WS",
+        "title": "Study group",
+        "slot_type": "tutorial",
+        "start": ts,
+        "end": "2025-10-01T11:30:00Z",
+        "is_shared": True,
+        "created_at": ts,
+        "updated_at": ts,
+    }
+    user_date = {
+        "id": 4,
+        "user_iz": "ab1234",
+        "title": "Lab prep",
+        "start": ts,
+        "end": "2025-10-01T12:00:00Z",
+        "course": "IIBB101",
+        "semester": "2025-WS",
+        "created_at": ts,
+        "updated_at": ts,
+    }
+    task_item = {
+        "kind": "slot",
+        "title": "Study group",
+        "start": ts,
+        "source_id": "3",
+        "personal": True,
+        "is_shared": True,
+        "annotation": annotation,
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.method, request.url.path, dict(request.url.params)))
+        m, p = request.method, request.url.path
+        if p == "/v1/tasks/IIBB101/2025-WS":
+            return httpx.Response(200, json=[task_item])
+        if p.endswith("/complete"):
+            return httpx.Response(200, json={"done": True})
+        if "/annotations" in p:
+            return httpx.Response(200, json=annotation)
+        if p.endswith("/user-todos"):
+            return httpx.Response(200, json=[user_todo] if m == "GET" else user_todo)
+        if p.startswith("/v1/tasks/user-todos/"):
+            return httpx.Response(204) if (m == "DELETE" and "/files/" not in p) else httpx.Response(200, json=user_todo)
+        if p.endswith("/group-todos"):
+            return httpx.Response(200, json=[group_todo] if m == "GET" else group_todo)
+        if p.startswith("/v1/tasks/group-todos/"):
+            return httpx.Response(204) if (m == "DELETE" and "/files/" not in p) else httpx.Response(200, json=group_todo)
+        if p.endswith("/user-slots"):
+            return httpx.Response(200, json=[user_slot] if m == "GET" else user_slot)
+        if p.startswith("/v1/tasks/user-slots/"):
+            return httpx.Response(204) if (m == "DELETE" and "/files/" not in p) else httpx.Response(200, json=user_slot)
+        if p == "/v1/tasks/user-dates":
+            return httpx.Response(200, json=[user_date] if m == "GET" else user_date)
+        if p.startswith("/v1/tasks/user-dates/"):
+            return httpx.Response(204) if m == "DELETE" else httpx.Response(200, json=user_date)
+        raise AssertionError(f"Unexpected {m} {p}")
+
+    att = TaskAttachmentCreate(filename="notes.pdf", url="https://example.org/n.pdf")
+    client = _mock_client(handler, token="jwt")
+    try:
+        items = await client.tasks.get_tasks("IIBB101", "2025-WS", lang="de")
+        assert items[0].kind == DateItemKind.SLOT
+        await client.tasks.perform_action("IIBB101", "2025-WS", "todo", "1", "complete", lang="de")
+
+        # User todos (6)
+        await client.tasks.get_user_todos("IIBB101", "2025-WS")
+        await client.tasks.create_user_todo("IIBB101", "2025-WS", UserTodoCreate(title="Read Ch 1"))
+        await client.tasks.update_user_todo(1, UserTodoUpdate(done=True))
+        await client.tasks.add_user_todo_file(1, att)
+        await client.tasks.delete_user_todo_file(1, "f1")
+        await client.tasks.delete_user_todo(1)
+
+        # Group todos (6)
+        await client.tasks.get_group_todos("MOD", "2025-WS")
+        await client.tasks.create_group_todo("MOD", "2025-WS", GroupTodoCreate(title="Draft slides"))
+        await client.tasks.update_group_todo(2, GroupTodoUpdate(done=True))
+        await client.tasks.add_group_todo_file(2, att)
+        await client.tasks.delete_group_todo_file(2, "f1")
+        await client.tasks.delete_group_todo(2)
+
+        # Legacy user slots (6)
+        slots = await client.tasks.get_user_slots("IIBB101", "2025-WS")
+        assert slots[0].is_shared is True
+        await client.tasks.create_user_slot(
+            "IIBB101",
+            "2025-WS",
+            UserSlotCreate(title="Study group", slot_type=SlotType.TUTORIAL, start=ts, is_shared=True),
+        )
+        await client.tasks.update_user_slot(3, UserSlotUpdate(title="Study group 2"))
+        await client.tasks.add_user_slot_file(3, att)
+        await client.tasks.delete_user_slot_file(3, "f1")
+        await client.tasks.delete_user_slot(3)
+
+        # Legacy user dates (4)
+        dates = await client.tasks.get_user_dates(course="IIBB101", semester="2025-WS")
+        assert dates[0].course == "IIBB101"
+        await client.tasks.create_user_date(UserDateCreate(title="Lab prep", start=ts, course="IIBB101"))
+        await client.tasks.update_user_date(4, UserDateUpdate(location="E101"))
+        await client.tasks.delete_user_date(4)
+
+        # Annotations (8)
+        ann = await client.tasks.get_annotations("IIBB101", "2025-WS", "deadline", "d1")
+        assert ann.comments[0].id == "c1"
+        await client.tasks.add_comment(
+            "IIBB101", "2025-WS", "deadline", "d1", TaskCommentCreate(text="Note"), lang="de"
+        )
+        await client.tasks.update_comment(
+            "IIBB101", "2025-WS", "deadline", "d1", "c1", TaskCommentUpdate(text="Updated")
+        )
+        await client.tasks.delete_comment("IIBB101", "2025-WS", "deadline", "d1", "c1")
+        await client.tasks.add_attachment("IIBB101", "2025-WS", "deadline", "d1", att, lang="de")
+        await client.tasks.delete_attachment("IIBB101", "2025-WS", "deadline", "d1", "f1")
+        await client.tasks.add_association(
+            "IIBB101",
+            "2025-WS",
+            "deadline",
+            "d1",
+            TaskAssociationCreate(kind="topic", ref_id="t1"),
+            lang="de",
+        )
+        await client.tasks.delete_association("IIBB101", "2025-WS", "deadline", "d1", "a1")
+    finally:
+        await client.client.aclose()
+
+    assert len(seen) == 32
+
+
+# -- Batch 2: HTTP/SSE Chat (MeClient chat + GptClient / CompanionChatClient) ----------
+
+
+@pytest.mark.asyncio
+async def test_me_chat_and_sse_stream_endpoints():
+    seen: list[tuple[str, str, dict[str, str]]] = []
+    sse_payload = (
+        'event: conversation\n'
+        'data: {"conversation_id": "c-1", "thread_id": "t-1"}\n\n'
+        'event: chunk\n'
+        'data: {"text": "Hello "}\n\n'
+        'event: answer\n'
+        'data: {"text": "Hello world"}\n\n'
+        'event: done\n'
+        'data: {}\n\n'
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.method, request.url.path, dict(request.url.params)))
+        p = request.url.path
+        if p == "/v1/me/chat":
+            return httpx.Response(
+                200, json={"conversation_id": "c-1", "thread_id": "t-1", "answer": "Hi!"}
+            )
+        if p == "/v1/me/chat/stream":
+            return httpx.Response(
+                200,
+                content=sse_payload.encode(),
+                headers={"content-type": "text/event-stream"},
+            )
+        if p == "/v1/me/chat/threads":
+            return httpx.Response(
+                200,
+                json=[{"thread_id": "t-1", "title": "Exam prep", "last_request": "2025-10-01"}],
+            )
+        if p == "/v1/me/chat/threads/t-1" and request.method == "GET":
+            return httpx.Response(
+                200,
+                json={
+                    "thread_id": "t-1",
+                    "title": "Exam prep",
+                    "messages": [{"role": "user", "text": "Hi", "at": "2025-10-01T10:00:00Z"}],
+                },
+            )
+        if p == "/v1/me/chat/threads/t-1" and request.method == "DELETE":
+            return httpx.Response(204)
+        raise AssertionError(f"Unexpected {request.method} {p}")
+
+    client = _mock_client(handler, token="jwt")
+    try:
+        ans = await client.me.chat("Hi")
+        assert ans.thread_id == "t-1"
+        assert ans.answer == "Hi!"
+
+        events = [ev async for ev in client.me.stream_chat("Hi", conversation_id="c-1")]
+        assert [e.event for e in events] == ["conversation", "chunk", "answer", "done"]
+        assert events[0].data["thread_id"] == "t-1"
+        assert events[2].data["text"] == "Hello world"
+
+        threads = await client.me.get_chat_threads(limit=20)
+        assert threads[0].thread_id == "t-1"
+        hist = await client.me.get_chat_thread("t-1", limit=100)
+        assert hist.messages[0].role == "user"
+        await client.me.delete_chat_thread("t-1")
+    finally:
+        await client.client.aclose()
+
+    assert len(seen) == 5
+
+
+@pytest.mark.asyncio
+async def test_gpt_http_client_endpoints():
+    seen: list[tuple[str, str, dict[str, str]]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.method, str(request.url.path), dict(request.url.params)))
+        p = request.url.path
+        if p == "/gpt/v1/MOD/chat":
+            return httpx.Response(
+                200,
+                json={
+                    "thread_id": "th-1",
+                    "user_id": "u-1",
+                    "messages": [{"type": "ai", "content": "ER diagrams model entities."}],
+                },
+            )
+        if p == "/gpt/v1/MOD/threads":
+            return httpx.Response(200, json=[{"thread_id": "th-1", "title": "ER"}])
+        if p == "/gpt/v1/MOD/threads/th-1":
+            return httpx.Response(200, json={"deleted": True})
+        if p == "/gpt/v1/upload":
+            return httpx.Response(
+                200, json={"user_id": "u-1", "thread_id": "th-1", "req_id": "r-1", "key": "k-1"}
+            )
+        if p == "/gpt/v1/MOD/topic-suggestions":
+            return httpx.Response(200, json=[{"id": "er", "title_de": "ER-Modellierung"}])
+        raise AssertionError(f"Unexpected {request.method} {p}")
+
+    client = _mock_client(handler, token="jwt")
+    try:
+        rsp = await client.gpt.chat("MOD", "Explain ER", semester="2025-WS", lang="en")
+        assert rsp.thread_id == "th-1"
+        assert rsp.messages[0].content == "ER diagrams model entities."
+        threads = await client.gpt.get_threads("MOD", limit=10)
+        assert threads[0]["thread_id"] == "th-1"
+        deleted = await client.gpt.delete_thread("MOD", "th-1")
+        assert deleted == {"deleted": True}
+        uploaded = await client.gpt.upload_file("notes.txt", b"hello", content_type="text/plain")
+        assert uploaded.key == "k-1"
+        topics = await client.gpt.get_topic_suggestions("MOD", "ER diagrams")
+        assert topics[0].id == "er"
+    finally:
+        await client.client.aclose()
+
+    # Verify standalone CompanionChatClient shares the same root-URL normalization
+    standalone = CompanionChatClient("https://companion.example/v1", token="jwt")
+    assert standalone.base_url == "https://companion.example"
+    await standalone.client.aclose()
+
+    assert [s[:2] for s in seen] == [
+        ("POST", "/gpt/v1/MOD/chat"),
+        ("GET", "/gpt/v1/MOD/threads"),
+        ("DELETE", "/gpt/v1/MOD/threads/th-1"),
+        ("POST", "/gpt/v1/upload"),
+        ("POST", "/gpt/v1/MOD/topic-suggestions"),
+    ]
