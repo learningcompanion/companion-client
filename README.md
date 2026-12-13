@@ -32,7 +32,7 @@ mod = await client.get_course_instance(
 print(mod.semester)
 ```
 
-## Sub-clients (`curriculum`, `study_info`, `raumzeit`, `me`, `tasks`, `teaching`, `self_service`, `admin`, `gpt`)
+## Sub-clients (`curriculum`, `study_info`, `raumzeit`, `me`, `tasks`, `teaching`, `self_service`, `admin`, `matrix`, `fs`, `gpt`)
 
 Domain-specific APIs are exposed as sub-clients sharing the same `httpx.AsyncClient`
 and bearer token:
@@ -58,4 +58,6 @@ taught = await authed.teaching.get_courses(semester="2025-WS")
 students = await authed.teaching.get_students("MOD", "2025-WS")
 groups = await authed.self_service.get_groups("MOD", "2025-WS")
 usage = await authed.admin.get_llm_usage(course="MOD", semester="2025-WS")
+users = await authed.matrix.search_users("Schmidt")
+entries = await authed.fs.list("/MOD")
 ```
